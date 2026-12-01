@@ -83,3 +83,53 @@ export async function eventContractErrors(event: EventEnvelope): Promise<string[
     ...ajv.validate(`${event.eventType}.v${event.schemaVersion}.schema.json`, event.payload),
   ];
 }
+
+interface OpenApiDoc {
+  paths: Record<string, Record<string, { responses?: Record<string, { content?: Record<string, { schema?: unknown }> }> }>>;
+}
+const openApiCache = new Map<string, Promise<{ doc: OpenApiDoc; ajv: InstanceType<typeof import('ajv/dist/2020.js').Ajv2020> }>>();
+
+/**
+ * Contract check for HTTP responses: validates `body` against the response schema that
+ * contracts/openapi/<service>.yaml declares for (method, path template, status).
+ * Returns a list of errors (empty = conforms). Undeclared status codes are errors.
+ */
+export async function openApiResponseErrors(
+  service: string,
+  method: string,
+  pathTemplate: string,
+  status: number,
+  body: unknown,
+): Promise<string[]> {
+  if (!openApiCache.has(service)) {
+    openApiCache.set(
+      service,
+      (async () => {
+        const { parse } = await import('yaml');
+        const { Ajv2020 } = await import('ajv/dist/2020.js');
+        const formats = await import('ajv-formats');
+        const doc = parse(readFileSync(path.join(REPO_ROOT, 'contracts', 'openapi', `${service}.yaml`), 'utf8')) as OpenApiDoc;
+        const ajv = new Ajv2020({ allErrors: true, strict: false });
+        (formats.default as unknown as (a: unknown) => void)(ajv);
+        ajv.addKeyword({ keyword: 'example' });
+        ajv.addKeyword({ keyword: 'discriminator' });
+        ajv.addSchema({ ...(doc as object), $id: 'openapi' } as object);
+        return { doc, ajv };
+      })(),
+    );
+  }
+  const { doc, ajv } = await openApiCache.get(service)!;
+  const op = doc.paths[pathTemplate]?.[method.toLowerCase()];
+  if (!op) return [`operation ${method.toUpperCase()} ${pathTemplate} not declared in ${service}.yaml`];
+  const res = op.responses?.[String(status)] ?? op.responses?.[`${String(status)[0]}XX`] ?? op.responses?.['default'];
+  if (!res) return [`status ${status} not declared for ${method.toUpperCase()} ${pathTemplate}`];
+  const content = res.content ?? {};
+  const media = content['application/json'] ?? content['application/problem+json'] ?? Object.values(content)[0];
+  if (!media?.schema) return body === undefined || body === '' || body === null ? [] : [];
+  const pointer = `openapi#/paths/${pathTemplate.replaceAll('~', '~0').replaceAll('/', '~1')}/${method.toLowerCase()}/responses/${
+    op.responses?.[String(status)] ? status : op.responses?.[`${String(status)[0]}XX`] ? `${String(status)[0]}XX` : 'default'
+  }/content/${(content['application/json'] ? 'application/json' : content['application/problem+json'] ? 'application/problem+json' : Object.keys(content)[0]!).replaceAll('/', '~1')}/schema`;
+  const validate = ajv.getSchema(pointer);
+  if (!validate) return [`cannot compile schema at ${pointer}`];
+  return validate(body) ? [] : (validate.errors ?? []).map((e: { instancePath: string; message?: string }) => `${e.instancePath} ${e.message}`);
+}

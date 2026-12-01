@@ -1,0 +1,718 @@
+openapi: 3.1.0
+info:
+  title: customer-product service
+  version: 1.0.0
+  description: |
+    Client profiles (with the agent-client relationship read model) and the product catalogue
+    (coverages, rating inputs, pricing rules). Port 4002; reached via the gateway at `/api/v1/customers`
+    and `/api/v1/products`. Errors are RFC 9457 problem+json. Cross-account access returns 404;
+    role-forbidden operations return 403.
+servers:
+  - url: http://localhost:4002
+security:
+  - bearerAuth: []
+tags:
+  - name: customers
+  - name: products
+  - name: audit
+
+paths:
+  /v1/customers:
+    get:
+      tags: [customers]
+      operationId: listCustomers
+      summary: List customer profiles visible to the caller (admin all, agent assigned, client self)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: sort
+          in: query
+          description: 'Allowed: fullName, email, createdAt (prefix "-" for descending). Default fullName.'
+          schema: { type: string, enum: [fullName, -fullName, email, -email, createdAt, -createdAt] }
+        - name: q
+          in: query
+          description: Case-insensitive substring match on full name or email (wildcards are matched literally).
+          schema: { type: string, minLength: 1, maxLength: 100 }
+        - name: profileComplete
+          in: query
+          schema: { type: string, enum: ['true', 'false'] }
+        - name: assignedAgentId
+          in: query
+          description: Admin only (403 for other roles). Clients assigned to this agent.
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Page of customers
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, page]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Customer' } }
+                  page: { $ref: '#/components/schemas/PageMeta' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/customers/me:
+    get:
+      tags: [customers]
+      operationId: getMyCustomerProfile
+      summary: The calling client's own profile (clients only)
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Profile
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Customer' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/customers/{clientId}:
+    parameters:
+      - name: clientId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [customers]
+      operationId: getCustomer
+      summary: Read a customer profile (self, assigned agent, admin; otherwise 404)
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Profile
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Customer' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [customers]
+      operationId: updateCustomer
+      summary: Update profile fields (client self, assigned agent, admin). Emits CustomerUpdated.
+      description: |
+        Omitted fields are unchanged; `null` clears an optional field. `nationalId` is write-only and is
+        returned only as `nationalIdMasked`. Date of birth, national ID and address are encrypted at rest.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CustomerPatch' }
+      responses:
+        '200':
+          description: Updated profile
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Customer' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /v1/products:
+    get:
+      tags: [products]
+      operationId: listProducts
+      summary: List products (non-admins see only active products)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: sort
+          in: query
+          description: 'Allowed: name, code, createdAt (prefix "-" for descending). Default name.'
+          schema: { type: string, enum: [name, -name, code, -code, createdAt, -createdAt] }
+        - name: status
+          in: query
+          description: Admins may filter any status; for other roles results are always limited to active.
+          schema: { $ref: '#/components/schemas/ProductStatus' }
+        - name: line
+          in: query
+          schema: { $ref: '#/components/schemas/ProductLine' }
+      responses:
+        '200':
+          description: Page of products
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, page]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Product' } }
+                  page: { $ref: '#/components/schemas/PageMeta' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [products]
+      operationId: createProduct
+      summary: Create a product in draft (admin). Emits ProductUpdated.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProductCreate' }
+      responses:
+        '201':
+          description: Created
+          headers:
+            Location: { schema: { type: string } }
+            Idempotent-Replayed: { schema: { type: string, enum: ['true'] } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Product' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /v1/products/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ProductId'
+    get:
+      tags: [products]
+      operationId: getProduct
+      summary: Product detail with coverages, limits, deductibles, rating inputs and pricing rules
+      description: Non-admins get 404 for draft or retired products.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Product
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Product' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [products]
+      operationId: updateProduct
+      summary: Edit name/description (admin; not allowed when retired). Emits ProductUpdated.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                name: { type: string, minLength: 1, maxLength: 200 }
+                description: { type: string, maxLength: 2000 }
+      responses:
+        '200': { $ref: '#/components/responses/ProductOk' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /v1/products/{id}/coverages:
+    parameters:
+      - $ref: '#/components/parameters/ProductId'
+    put:
+      tags: [products]
+      operationId: replaceProductCoverages
+      summary: Replace the full coverage set (admin). Increments pricingVersion; emits ProductUpdated.
+      description: Active products must keep at least one required coverage.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [coverages]
+              properties:
+                coverages:
+                  { type: array, maxItems: 50, items: { $ref: '#/components/schemas/CoverageOption' } }
+      responses:
+        '200': { $ref: '#/components/responses/ProductOk' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /v1/products/{id}/pricing:
+    parameters:
+      - $ref: '#/components/parameters/ProductId'
+    put:
+      tags: [products]
+      operationId: replaceProductPricing
+      summary: Replace premiums, term, rating inputs and pricing rules (admin). Increments pricingVersion; emits ProductUpdated.
+      description: |
+        Validation (AC-PRD-06): band rules reference declared integer inputs and bands must not overlap
+        (and stay within the input's min/max); lookup rules reference declared enum inputs and only declared
+        values; all factors are integers >= 0 (basis points, 10000 = x1.0).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Pricing' }
+      responses:
+        '200': { $ref: '#/components/responses/ProductOk' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /v1/products/{id}/publish:
+    parameters:
+      - $ref: '#/components/parameters/ProductId'
+    post:
+      tags: [products]
+      operationId: publishProduct
+      summary: draft -> active (admin). Requires >= 1 coverage, >= 1 required coverage and valid pricing (base premium > 0).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200': { $ref: '#/components/responses/ProductOk' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /v1/products/{id}/retire:
+    parameters:
+      - $ref: '#/components/parameters/ProductId'
+    post:
+      tags: [products]
+      operationId: retireProduct
+      summary: active -> retired (admin). Terminal.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200': { $ref: '#/components/responses/ProductOk' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /v1/audit-logs:
+    get:
+      tags: [audit]
+      operationId: listAuditLogs
+      summary: Admin-only audit log of this service
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: sort
+          in: query
+          schema: { type: string, enum: [occurredAt, -occurredAt, action, -action] }
+        - { name: actorId, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: action, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: resourceType, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: outcome, in: query, schema: { type: string, enum: [success, denied, failure] } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+      responses:
+        '200':
+          description: Page of audit records
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, page]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/AuditRecord' } }
+                  page: { $ref: '#/components/schemas/PageMeta' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 10000, default: 1 }
+    PageSize:
+      name: pageSize
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    ProductId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: false
+      description: Expected current `version`, e.g. `"3"`. Mismatch => 409 CONFLICT.
+      schema: { type: string }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema: { type: string, pattern: '^[A-Za-z0-9_-]{16,128}$' }
+
+  responses:
+    ProductOk:
+      description: Updated product
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Product' }
+    BadRequest:
+      description: VALIDATION_FAILED
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthenticated:
+      description: UNAUTHENTICATED
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: FORBIDDEN (wrong role or inactive account)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: NOT_FOUND (also returned for resources outside the caller's scope)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflict:
+      description: CONFLICT (duplicate code, version mismatch, retired product) or INVALID_STATE_TRANSITION
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unprocessable:
+      description: IDEMPOTENCY_KEY_REUSED
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    Problem:
+      type: object
+      additionalProperties: false
+      required: [type, title, status, code, detail, correlationId]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        code:
+          type: string
+          enum:
+            [
+              VALIDATION_FAILED,
+              IDEMPOTENCY_KEY_REQUIRED,
+              UNAUTHENTICATED,
+              FORBIDDEN,
+              NOT_FOUND,
+              CONFLICT,
+              INVALID_STATE_TRANSITION,
+              IDEMPOTENCY_REQUEST_IN_PROGRESS,
+              PAYLOAD_TOO_LARGE,
+              UNSUPPORTED_MEDIA_TYPE,
+              IDEMPOTENCY_KEY_REUSED,
+              RATE_LIMITED,
+              INTERNAL,
+              DEPENDENCY_UNAVAILABLE,
+            ]
+        detail: { type: string }
+        correlationId: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [path, message]
+            properties:
+              path: { type: string }
+              message: { type: string }
+
+    PageMeta:
+      type: object
+      additionalProperties: false
+      required: [page, pageSize, totalItems, totalPages]
+      properties:
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+        totalItems: { type: integer, minimum: 0 }
+        totalPages: { type: integer, minimum: 0 }
+
+    Address:
+      type: object
+      additionalProperties: false
+      required: [line1, city, region, postalCode, country]
+      properties:
+        line1: { type: string, minLength: 1, maxLength: 200 }
+        line2: { type: string, maxLength: 200 }
+        city: { type: string, minLength: 1, maxLength: 100 }
+        region: { type: string, minLength: 1, maxLength: 100 }
+        postalCode: { type: string, minLength: 1, maxLength: 20 }
+        country: { type: string, pattern: '^[A-Z]{2}$' }
+
+    Customer:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          clientId,
+          email,
+          fullName,
+          phone,
+          dateOfBirth,
+          nationalIdMasked,
+          address,
+          profileComplete,
+          assignedAgentIds,
+          version,
+          createdAt,
+          updatedAt,
+        ]
+      properties:
+        clientId: { type: string, format: uuid }
+        email: { type: string }
+        fullName: { type: string, maxLength: 200 }
+        phone: { type: [string, 'null'] }
+        dateOfBirth: { type: [string, 'null'], format: date }
+        nationalIdMasked:
+          type: [string, 'null']
+          pattern: '^\*\*\*-\*\*-[A-Za-z0-9]{1,4}$'
+          example: '***-**-1234'
+        address:
+          oneOf:
+            - $ref: '#/components/schemas/Address'
+            - type: 'null'
+        profileComplete: { type: boolean }
+        assignedAgentIds:
+          description: Agents with an active assignment to this client (read model of identity-access assignments).
+          type: array
+          items: { type: string }
+        version: { type: integer, minimum: 1 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    CustomerPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        fullName: { type: string, minLength: 1, maxLength: 200 }
+        phone: { type: [string, 'null'], pattern: '^\+?[0-9 ()-]{6,32}$' }
+        dateOfBirth: { type: [string, 'null'], format: date, description: Past date after 1900-01-01 }
+        nationalId:
+          type: [string, 'null']
+          writeOnly: true
+          pattern: '^[A-Za-z0-9-]{4,32}$'
+        address:
+          oneOf:
+            - $ref: '#/components/schemas/Address'
+            - type: 'null'
+
+    ProductLine:
+      type: string
+      enum: [auto, home, travel, life, health]
+
+    ProductStatus:
+      type: string
+      enum: [draft, active, retired]
+
+    RatingInput:
+      type: object
+      additionalProperties: false
+      required: [name, label, type, required]
+      properties:
+        name: { type: string, pattern: '^[a-z][A-Za-z0-9]{0,49}$' }
+        label: { type: string, minLength: 1, maxLength: 200 }
+        type: { type: string, enum: [integer, enum] }
+        required: { type: boolean }
+        min: { type: integer }
+        max: { type: integer }
+        values: { type: array, items: { type: string, maxLength: 50 } }
+
+    BandRule:
+      type: object
+      additionalProperties: false
+      required: [type, input, bands]
+      properties:
+        type: { const: band }
+        input: { type: string, maxLength: 50 }
+        bands:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            additionalProperties: false
+            required: [min, max, factorBp]
+            properties:
+              min: { type: integer }
+              max: { type: integer }
+              factorBp: { type: integer, minimum: 0 }
+
+    LookupRule:
+      type: object
+      additionalProperties: false
+      required: [type, input, values]
+      properties:
+        type: { const: lookup }
+        input: { type: string, maxLength: 50 }
+        values:
+          type: object
+          additionalProperties: { type: integer, minimum: 0 }
+        defaultFactorBp: { type: integer, minimum: 0 }
+
+    PricingRule:
+      oneOf:
+        - $ref: '#/components/schemas/BandRule'
+        - $ref: '#/components/schemas/LookupRule'
+
+    CoverageOption:
+      type: object
+      additionalProperties: false
+      required: [code, name, description, limitMinor, deductibleMinor, premiumMinor, required]
+      properties:
+        code: { type: string, pattern: '^[A-Z0-9_-]{2,32}$' }
+        name: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 2000 }
+        limitMinor: { type: integer, minimum: 0, description: USD cents }
+        deductibleMinor: { type: integer, minimum: 0, description: USD cents }
+        premiumMinor: { type: integer, minimum: 0, description: USD cents }
+        required: { type: boolean }
+
+    Pricing:
+      type: object
+      additionalProperties: false
+      required: [basePremiumMinor, minPremiumMinor, termMonths, ratingInputs, pricingRules]
+      properties:
+        basePremiumMinor: { type: integer, minimum: 0 }
+        minPremiumMinor: { type: integer, minimum: 0 }
+        termMonths: { type: integer, minimum: 1, maximum: 60 }
+        ratingInputs: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/RatingInput' } }
+        pricingRules: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/PricingRule' } }
+
+    ProductCreate:
+      type: object
+      additionalProperties: false
+      required: [code, name, line]
+      properties:
+        code: { type: string, pattern: '^[A-Z0-9-]{3,32}$' }
+        name: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 2000, default: '' }
+        line: { $ref: '#/components/schemas/ProductLine' }
+        currency: { type: string, enum: [USD], default: USD }
+        basePremiumMinor: { type: integer, minimum: 0, default: 0 }
+        minPremiumMinor: { type: integer, minimum: 0, default: 0 }
+        termMonths: { type: integer, minimum: 1, maximum: 60, default: 12 }
+        ratingInputs: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/RatingInput' } }
+        pricingRules: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/PricingRule' } }
+        coverages: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/CoverageOption' } }
+
+    Product:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          code,
+          name,
+          description,
+          line,
+          status,
+          currency,
+          basePremiumMinor,
+          minPremiumMinor,
+          termMonths,
+          ratingInputs,
+          pricingRules,
+          coverages,
+          pricingVersion,
+          version,
+          createdAt,
+          updatedAt,
+          publishedAt,
+          retiredAt,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string, pattern: '^[A-Z0-9-]{3,32}$' }
+        name: { type: string, maxLength: 200 }
+        description: { type: string, maxLength: 2000 }
+        line: { $ref: '#/components/schemas/ProductLine' }
+        status: { $ref: '#/components/schemas/ProductStatus' }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        basePremiumMinor: { type: integer, minimum: 0 }
+        minPremiumMinor: { type: integer, minimum: 0 }
+        termMonths: { type: integer, minimum: 1, maximum: 60 }
+        ratingInputs: { type: array, items: { $ref: '#/components/schemas/RatingInput' } }
+        pricingRules: { type: array, items: { $ref: '#/components/schemas/PricingRule' } }
+        coverages: { type: array, items: { $ref: '#/components/schemas/CoverageOption' } }
+        pricingVersion: { type: integer, minimum: 1 }
+        version: { type: integer, minimum: 1 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        publishedAt: { type: [string, 'null'], format: date-time }
+        retiredAt: { type: [string, 'null'], format: date-time }
+
+    AuditRecord:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          occurredAt,
+          actorId,
+          actorRole,
+          action,
+          resourceType,
+          resourceId,
+          outcome,
+          correlationId,
+          details,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        occurredAt: { type: string, format: date-time }
+        actorId: { type: string }
+        actorRole: { type: string }
+        action: { type: string }
+        resourceType: { type: string }
+        resourceId: { type: [string, 'null'] }
+        outcome: { type: string, enum: [success, denied, failure] }
+        correlationId: { type: string }
+        details: { type: object }

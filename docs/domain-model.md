@@ -200,6 +200,8 @@ Mock provider (local/test): `tok_visa_success` ⇒ succeeded, `tok_card_declined
 **Document** `{ id, ownerClientId, kind: policy_document|claim_evidence|claim_document|other, relatedId?, fileName, contentType, sizeBytes, sha256, storageKey, createdBy, createdAt }`
 Upload rules: ≤ 10 MiB; content types `application/pdf`, `image/png`, `image/jpeg`; magic bytes must match declared type; filename sanitised;
 stored under a random key (never the user filename). Policy documents are generated as PDF on `PolicyActivated`.
+Every stored document emits `DocumentUploaded` (metadata only); claims projects it to verify evidence ownership (evidence must be a
+`claim_evidence` document whose `ownerClientId` equals the claim's client).
 
 ## Seed data (local/test only — deterministic IDs)
 

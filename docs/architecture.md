@@ -52,7 +52,7 @@ endpoints (hosted by identity-access) are infrastructure, not additional service
 | ADR-007 | Services never call each other synchronously. Only the gateway calls services. Cross-service data is projected from events. | Satisfies "state-changing workflows use events", removes runtime coupling and circular dependencies. |
 | ADR-008 | PostgreSQL per service; PGlite (Postgres-in-WASM) for tests and the Docker-free harness | Same SQL/constraints/triggers everywhere; deterministic tests without containers. |
 | ADR-009 | Transactional outbox + idempotent inbox; RabbitMQ topic exchange with per-service quorum queues, TTL retry queues (exponential backoff) and a DLQ | At-least-once delivery without distributed transactions. |
-| ADR-010 | Events added beyond the spec list: `PolicyCancelled`, `PolicyExpired`, `InvoiceIssued` | Required for notifications, claims eligibility and payment compensation. Recorded in event catalog. |
+| ADR-010 | Events added beyond the spec list: `PolicyCancelled`, `PolicyExpired`, `InvoiceIssued`, `DocumentUploaded` | Required for notifications, claims eligibility, payment compensation and evidence ownership checks without synchronous calls. Recorded in event catalog. |
 | ADR-011 | Money is integer minor units + ISO-4217 currency; premium engine uses integer basis-point factors | Repeatable, auditable, no floating point. |
 
 ## Dependency rules (enforced)
@@ -75,6 +75,7 @@ flowchart LR
   PB -- "PaymentSucceeded(claim_payout)" --> CL
   CL[claims] -- "ClaimStatusChanged(approved)" --> PB
   QP & CL & PB & CP --> ND[notification-document]
+  ND -- DocumentUploaded --> CL
 ```
 
 The QP⇄PB and CL⇄PB loops are asynchronous saga steps on *different* events, never synchronous cycles.

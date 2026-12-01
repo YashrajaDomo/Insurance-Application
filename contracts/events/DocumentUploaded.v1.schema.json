@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "DocumentUploaded.v1.schema.json",
+  "title": "DocumentUploaded v1 payload",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "documentId",
+    "ownerClientId",
+    "kind",
+    "fileName",
+    "contentType",
+    "sizeBytes",
+    "sha256"
+  ],
+  "properties": {
+    "documentId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "ownerClientId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "kind": {
+      "enum": [
+        "policy_document",
+        "claim_evidence",
+        "claim_document",
+        "other"
+      ]
+    },
+    "relatedId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "fileName": {
+      "type": "string",
+      "maxLength": 255
+    },
+    "contentType": {
+      "enum": [
+        "application/pdf",
+        "image/png",
+        "image/jpeg"
+      ]
+    },
+    "sizeBytes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10485760
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  }
+}

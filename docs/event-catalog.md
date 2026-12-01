@@ -41,10 +41,11 @@ fixtures, so drift on either side fails CI.
 | `PaymentSucceeded` | payments-billing | payment | quote-policy, claims, notification-document | Activate policy / mark claim paid |
 | `PaymentFailed` | payments-billing | payment | notification-document | Notify |
 | `RefundCompleted` | payments-billing | refund | notification-document | Notify |
+| `DocumentUploaded` | notification-document | document | claims | Evidence ownership projection (AC-CLM-05) |
 | `NotificationSent` | notification-document | notification | – (ops metrics) | Delivery tracking |
 | `NotificationFailed` | notification-document | notification | – (alerting) | Delivery failure tracking |
 
-`PolicyCancelled`, `PolicyExpired`, `InvoiceIssued` are additions to the original specification (ADR-010).
+`PolicyCancelled`, `PolicyExpired`, `InvoiceIssued`, `DocumentUploaded` are additions to the original specification (ADR-010).
 
 ## Sagas
 

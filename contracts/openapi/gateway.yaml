@@ -1,0 +1,285 @@
+openapi: 3.1.0
+info:
+  title: Gateway (BFF) API
+  version: 1.0.0
+  description: |
+    Browser-facing backend-for-frontend (docs/architecture.md, ADR-002/003).
+
+    **Session auth.** `/auth/login` starts an OIDC authorization-code + PKCE (S256) login at identity-access.
+    `/auth/callback` creates a server-side session and sets an `HttpOnly; SameSite=Lax; Path=/` cookie
+    (`__Host-insure_sid` with `Secure` when COOKIE_SECURE=true, otherwise `insure_sid`). Tokens never reach the browser.
+
+    **Proxy convention.** `/api/v1/{prefix}/...` is forwarded to the owning service's `/v1/{prefix}/...`
+    (routing table in docs/architecture.md); `/api/v1/audit/{service}` is forwarded to that service's
+    `/v1/audit-logs` (admin only). Query strings are forwarded verbatim. Request and response schemas are the
+    services' own contracts (contracts/openapi/<service>.yaml).
+    - Credentials: the session cookie, or `Authorization: Bearer <access token>` for non-browser clients
+      (when present, cookies are ignored and no CSRF token is needed). Only `POST /api/v1/registrations` is public.
+    - With a session, every method other than GET/HEAD needs `X-CSRF-Token` equal to `csrfToken` from `/auth/session`.
+    - Forwarded request headers: content-type, accept, idempotency-key, if-match, x-correlation-id, traceparent.
+      Cookies are never forwarded. Returned headers: content-type, content-disposition, x-content-type-options,
+      idempotent-replayed, etag, retry-after, x-correlation-id.
+    - Body limit 1 MiB (11 MiB for `/api/v1/documents`). Paths with percent-encoding, `.`/`..` segments,
+      backslashes or empty segments are rejected with 400. Upstream timeout ⇒ 504, unreachable ⇒ 503
+      (both `DEPENDENCY_UNAVAILABLE`).
+    - `/oauth/*` and `/.well-known/*` are passed through to identity-access (see identity-access.yaml).
+servers:
+  - url: http://localhost:8080
+tags:
+  - name: auth
+  - name: proxy
+  - name: ops
+paths:
+  /auth/login:
+    get:
+      operationId: startLogin
+      tags: [auth]
+      security: []
+      summary: Start an OIDC login and redirect to identity's authorize endpoint
+      parameters:
+        - name: returnTo
+          in: query
+          required: false
+          description: Same-origin relative path starting with a single `/` (default `/`).
+          schema: { type: string, maxLength: 2048, default: / }
+      responses:
+        '302':
+          description: Redirect to `{OIDC_ISSUER}/oauth/authorize`; sets a 10-minute HttpOnly login-binding cookie.
+          headers:
+            Location: { schema: { type: string } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+  /auth/callback:
+    get:
+      operationId: loginCallback
+      tags: [auth]
+      security: []
+      summary: OIDC redirect target; exchanges the code and creates the session
+      parameters:
+        - { name: code, in: query, schema: { type: string } }
+        - { name: state, in: query, schema: { type: string } }
+        - { name: error, in: query, schema: { type: string } }
+      responses:
+        '302':
+          description: |
+            Success: redirect to `{PUBLIC_BASE_URL}{returnTo}` and set the session cookie.
+            Failure: redirect to `{PUBLIC_BASE_URL}/?auth_error={invalid_state|access_denied|login_failed}`.
+          headers:
+            Location: { schema: { type: string } }
+        '429': { $ref: '#/components/responses/Problem' }
+  /auth/session:
+    get:
+      operationId: getSession
+      tags: [auth]
+      security: [{ sessionCookie: [] }, {}]
+      summary: Current session (never contains tokens)
+      responses:
+        '200':
+          description: Session state
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/Anonymous'
+                  - $ref: '#/components/schemas/Authenticated'
+  /auth/logout:
+    post:
+      operationId: logout
+      tags: [auth]
+      security: [{ sessionCookie: [] }]
+      summary: Revoke the refresh token at identity, destroy the session and clear the cookie
+      parameters:
+        - { $ref: '#/components/parameters/CsrfToken' }
+      responses:
+        '200':
+          description: Logged out. `logoutUrl` is present when an identity end-session URL is configured.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  logoutUrl: { type: string, format: uri }
+        '403': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+  /api/v1/{path}:
+    parameters:
+      - name: path
+        in: path
+        required: true
+        description: Remaining path, forwarded to the owning service as `/v1/{path}`.
+        schema: { type: string }
+    get:
+      operationId: proxyGet
+      tags: [proxy]
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      summary: Forwarded to the owning service (see description)
+      responses:
+        default: { description: The upstream service's response }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+        '504': { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: proxyPost
+      tags: [proxy]
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      summary: Forwarded to the owning service; X-CSRF-Token required with a session
+      parameters:
+        - { $ref: '#/components/parameters/CsrfToken' }
+      responses:
+        default: { description: The upstream service's response }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+        '504': { $ref: '#/components/responses/Problem' }
+  /api/v1/audit/{service}:
+    get:
+      operationId: proxyAuditLogs
+      tags: [proxy]
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      summary: Forwarded to `{service}` `/v1/audit-logs` with the same query (admin only)
+      parameters:
+        - name: service
+          in: path
+          required: true
+          schema: { enum: [identity, customer, quote, claims, payments, notification] }
+      responses:
+        default: { description: The upstream service's audit-log page }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /health/live:
+    get:
+      operationId: live
+      tags: [ops]
+      security: []
+      responses:
+        '200': { description: Process is up }
+  /health/ready:
+    get:
+      operationId: ready
+      tags: [ops]
+      security: []
+      responses:
+        '200': { description: Session store reachable }
+        '503': { description: Not ready }
+  /health/dependencies:
+    get:
+      operationId: dependencies
+      tags: [ops]
+      security: []
+      summary: Calls each service's /health/ready (2 s timeout)
+      responses:
+        '200':
+          description: All services ready
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dependencies' }
+        '503':
+          description: At least one service not ready
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dependencies' }
+  /metrics:
+    get:
+      operationId: metrics
+      tags: [ops]
+      security: []
+      responses:
+        '200':
+          description: Prometheus metrics
+          content:
+            text/plain:
+              schema: { type: string }
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-insure_sid
+      description: '`insure_sid` when COOKIE_SECURE=false (local development).'
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    CsrfToken:
+      name: X-CSRF-Token
+      in: header
+      required: false
+      description: Required for session-authenticated requests other than GET/HEAD; value of `csrfToken` from /auth/session.
+      schema: { type: string }
+  responses:
+    Problem:
+      description: RFC 9457 problem
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    Anonymous:
+      type: object
+      additionalProperties: false
+      required: [authenticated]
+      properties:
+        authenticated: { const: false }
+    Authenticated:
+      type: object
+      additionalProperties: false
+      required: [authenticated, user, csrfToken]
+      properties:
+        authenticated: { const: true }
+        csrfToken: { type: string }
+        user:
+          type: object
+          additionalProperties: false
+          required: [id, role, email, name]
+          properties:
+            id: { type: string }
+            role: { enum: [client, agent, admin] }
+            email: { type: string }
+            name: { type: string }
+    Dependencies:
+      type: object
+      additionalProperties: false
+      required: [status, service, dependencies]
+      properties:
+        status: { enum: [ok, degraded] }
+        service: { const: gateway }
+        dependencies:
+          type: object
+          additionalProperties: { enum: [ok, fail] }
+    Problem:
+      type: object
+      required: [type, title, status, code, detail, correlationId]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        code:
+          enum:
+            - VALIDATION_FAILED
+            - UNAUTHENTICATED
+            - FORBIDDEN
+            - NOT_FOUND
+            - PAYLOAD_TOO_LARGE
+            - UNSUPPORTED_MEDIA_TYPE
+            - RATE_LIMITED
+            - INTERNAL
+            - DEPENDENCY_UNAVAILABLE
+        detail: { type: string }
+        correlationId: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            required: [path, message]
+            properties:
+              path: { type: string }
+              message: { type: string }

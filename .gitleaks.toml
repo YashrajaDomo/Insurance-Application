@@ -1,0 +1,13 @@
+# gitleaks configuration (CI stage 8 + pre-commit). Uses the full default rule set.
+# The ONLY exception: CHANGE_ME placeholders in .env.example. Anything else that looks like a secret fails.
+title = "insurance-app gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = ".env.example placeholders only"
+condition = "AND"
+paths = ['''^\.env\.example$''']
+regexTarget = "line"
+regexes = ['''^[A-Z0-9_]+=CHANGE_ME$''']

@@ -2,7 +2,14 @@
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import type { z } from 'zod';
-import { bootRuntime, createHttpService, type BaseConfig, type InMemoryBroker, type Runtime, type TokenVerifier } from '@insurance/service-kit';
+import {
+  bootRuntime,
+  createHttpService,
+  type BaseConfig,
+  type InMemoryBroker,
+  type Runtime,
+  type TokenVerifier,
+} from '@insurance/service-kit';
 import { configShape } from './config.js';
 import { subscribeConsumers } from './consumers.js';
 import { createPaymentsCounter, type Deps } from './deps.js';
@@ -43,7 +50,8 @@ export async function buildService(
     rateLimitPerMinute: config.RATE_LIMIT_PER_MINUTE,
   });
 
-  if (config.NODE_ENV === 'production') logger.warn('PAYMENT_PROVIDER=mock in production: no real money is moved');
+  if (config.NODE_ENV === 'production')
+    logger.warn('PAYMENT_PROVIDER=mock in production: no real money is moved');
   const provider = createPaymentProvider(config.PAYMENT_PROVIDER);
   app.decorate('paymentProvider', provider);
   const deps: Deps = { db, logger, provider, paymentsTotal: createPaymentsCounter(app.metrics) };

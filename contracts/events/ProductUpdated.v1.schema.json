@@ -22,20 +22,10 @@
       "maxLength": 2000
     },
     "line": {
-      "enum": [
-        "auto",
-        "home",
-        "travel",
-        "life",
-        "health"
-      ]
+      "enum": ["auto", "home", "travel", "life", "health"]
     },
     "status": {
-      "enum": [
-        "draft",
-        "active",
-        "retired"
-      ]
+      "enum": ["draft", "active", "retired"]
     },
     "currency": {
       "type": "string",
@@ -73,10 +63,7 @@
             "maxLength": 200
           },
           "type": {
-            "enum": [
-              "integer",
-              "enum"
-            ]
+            "enum": ["integer", "enum"]
           },
           "required": {
             "type": "boolean"
@@ -95,12 +82,7 @@
             }
           }
         },
-        "required": [
-          "name",
-          "label",
-          "type",
-          "required"
-        ]
+        "required": ["name", "label", "type", "required"]
       }
     },
     "pricingRules": {
@@ -136,19 +118,11 @@
                       "minimum": 0
                     }
                   },
-                  "required": [
-                    "min",
-                    "max",
-                    "factorBp"
-                  ]
+                  "required": ["min", "max", "factorBp"]
                 }
               }
             },
-            "required": [
-              "type",
-              "input",
-              "bands"
-            ]
+            "required": ["type", "input", "bands"]
           },
           {
             "type": "object",
@@ -173,11 +147,7 @@
                 "minimum": 0
               }
             },
-            "required": [
-              "type",
-              "input",
-              "values"
-            ]
+            "required": ["type", "input", "values"]
           }
         ]
       }

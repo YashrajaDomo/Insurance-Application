@@ -1,0 +1,98 @@
+# ONE template for every workload: Deployment + Service + HPA + PodDisruptionBudget.
+# Render and apply all eight (namespace "insurance" must exist, plus a Secret "<name>-secrets" per workload
+# filled from the secrets manager; see infrastructure/production.md):
+#
+#   for s in identity-access:4001 customer-product:4002 quote-policy:4003 claims:4004 \
+#            payments-billing:4005 notification-document:4006 gateway:8080 frontend:3000; do
+#     sed -e "s/__NAME__/${s%%:*}/g" -e "s/__PORT__/${s##*:}/g" -e "s|__TAG__|$TAG|g" \
+#       infrastructure/k8s/service.yaml | kubectl apply -n insurance -f -
+#   done
+#
+# Adjust after rendering: the frontend probes /healthz instead of /health/*.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: __NAME__
+  labels: { app: __NAME__ }
+spec:
+  replicas: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 } # never drop below full capacity during a deploy
+  selector:
+    matchLabels: { app: __NAME__ }
+  template:
+    metadata:
+      labels: { app: __NAME__ }
+    spec:
+      automountServiceAccountToken: false # the app never calls the Kubernetes API
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000 # numeric uid required by runAsNonRoot (images use USER node / nginx works with any uid)
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      topologySpreadConstraints: # spread replicas across availability zones
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector: { matchLabels: { app: __NAME__ } }
+      containers:
+        - name: app
+          image: ghcr.io/insurance-org/__NAME__:__TAG__ # pin by digest in real deployments
+          ports: [{ name: http, containerPort: __PORT__ }]
+          env:
+            - { name: SERVICE_NAME, value: __NAME__ }
+            - { name: PORT, value: '__PORT__' }
+            - { name: NODE_ENV, value: production }
+          envFrom:
+            - secretRef: { name: __NAME__-secrets } # DATABASE_URL, EVENT_BUS_URL, keys ... (never in git)
+          resources:
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { memory: 384Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          startupProbe: # gives migrations time on first start
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 10
+          readinessProbe: # DB + broker reachable
+            httpGet: { path: /health/ready, port: http }
+            periodSeconds: 5
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+      volumes:
+        - name: tmp
+          emptyDir: { medium: Memory, sizeLimit: 64Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: __NAME__
+spec:
+  selector: { app: __NAME__ }
+  ports: [{ name: http, port: __PORT__, targetPort: http }]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: __NAME__
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: __NAME__ }
+  minReplicas: 3
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: __NAME__
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: { app: __NAME__ }

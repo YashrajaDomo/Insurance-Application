@@ -27,7 +27,12 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - name: sort
           in: query
-          schema: { type: string, enum: [createdAt, -createdAt, dueDate, -dueDate, amountMinor, -amountMinor], default: -createdAt }
+          schema:
+            {
+              type: string,
+              enum: [createdAt, -createdAt, dueDate, -dueDate, amountMinor, -amountMinor],
+              default: -createdAt,
+            }
         - name: status
           in: query
           schema: { $ref: '#/components/schemas/InvoiceStatus' }
@@ -106,7 +111,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - name: sort
           in: query
-          schema: { type: string, enum: [createdAt, -createdAt, amountMinor, -amountMinor], default: -createdAt }
+          schema:
+            { type: string, enum: [createdAt, -createdAt, amountMinor, -amountMinor], default: -createdAt }
         - name: status
           in: query
           schema: { $ref: '#/components/schemas/PaymentStatus' }
@@ -198,7 +204,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - name: sort
           in: query
-          schema: { type: string, enum: [createdAt, -createdAt, amountMinor, -amountMinor], default: -createdAt }
+          schema:
+            { type: string, enum: [createdAt, -createdAt, amountMinor, -amountMinor], default: -createdAt }
         - name: paymentId
           in: query
           schema: { type: string, format: uuid }
@@ -354,7 +361,23 @@ components:
     Invoice:
       type: object
       additionalProperties: false
-      required: [id, invoiceNumber, clientId, policyId, policyNumber, amountMinor, currency, dueDate, status, paidAt, voidedAt, version, createdAt, updatedAt]
+      required:
+        [
+          id,
+          invoiceNumber,
+          clientId,
+          policyId,
+          policyNumber,
+          amountMinor,
+          currency,
+          dueDate,
+          status,
+          paidAt,
+          voidedAt,
+          version,
+          createdAt,
+          updatedAt,
+        ]
       properties:
         id: { type: string, format: uuid }
         invoiceNumber: { type: string, pattern: '^INV-[0-9]{4}-[0-9]{6,}$' }
@@ -391,7 +414,25 @@ components:
       type: object
       additionalProperties: false
       required:
-        [id, kind, clientId, invoiceId, policyId, claimId, amountMinor, refundedAmountMinor, currency, status, providerRef, failureCode, idempotencyKey, createdBy, version, createdAt, updatedAt]
+        [
+          id,
+          kind,
+          clientId,
+          invoiceId,
+          policyId,
+          claimId,
+          amountMinor,
+          refundedAmountMinor,
+          currency,
+          status,
+          providerRef,
+          failureCode,
+          idempotencyKey,
+          createdBy,
+          version,
+          createdAt,
+          updatedAt,
+        ]
       properties:
         id: { type: string, format: uuid }
         kind: { $ref: '#/components/schemas/PaymentKind' }
@@ -404,7 +445,11 @@ components:
         currency: { type: string, pattern: '^[A-Z]{3}$' }
         status: { $ref: '#/components/schemas/PaymentStatus' }
         providerRef: { type: [string, 'null'] }
-        failureCode: { type: [string, 'null'], description: 'e.g. card_declined, insufficient_funds, payout_limit_exceeded' }
+        failureCode:
+          {
+            type: [string, 'null'],
+            description: 'e.g. card_declined, insufficient_funds, payout_limit_exceeded',
+          }
         idempotencyKey: { type: string }
         createdBy: { type: string, description: "User ID of the payer, or 'system' for claim payouts" }
         version: { type: integer, minimum: 1 }
@@ -428,7 +473,22 @@ components:
     Refund:
       type: object
       additionalProperties: false
-      required: [id, paymentId, clientId, policyId, amountMinor, currency, reason, status, compensation, providerRef, failureCode, createdBy, createdAt]
+      required:
+        [
+          id,
+          paymentId,
+          clientId,
+          policyId,
+          amountMinor,
+          currency,
+          reason,
+          status,
+          compensation,
+          providerRef,
+          failureCode,
+          createdBy,
+          createdAt,
+        ]
       properties:
         id: { type: string, format: uuid }
         paymentId: { type: string, format: uuid }
@@ -438,7 +498,11 @@ components:
         currency: { type: string, pattern: '^[A-Z]{3}$' }
         reason: { type: string }
         status: { type: string, enum: [succeeded, failed] }
-        compensation: { type: boolean, description: 'true for automatic saga refunds (policy cancelled before activation)' }
+        compensation:
+          {
+            type: boolean,
+            description: 'true for automatic saga refunds (policy cancelled before activation)',
+          }
         providerRef: { type: [string, 'null'] }
         failureCode: { type: [string, 'null'] }
         createdBy: { type: string }
@@ -453,7 +517,19 @@ components:
     AuditRecord:
       type: object
       additionalProperties: false
-      required: [id, occurredAt, actorId, actorRole, action, resourceType, resourceId, outcome, correlationId, details]
+      required:
+        [
+          id,
+          occurredAt,
+          actorId,
+          actorRole,
+          action,
+          resourceType,
+          resourceId,
+          outcome,
+          correlationId,
+          details,
+        ]
       properties:
         id: { type: string, format: uuid }
         occurredAt: { type: string, format: date-time }

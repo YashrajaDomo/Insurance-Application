@@ -1,0 +1,17 @@
+# Keep build contexts small and secret-free.
+**/node_modules
+**/dist
+**/coverage
+**/.data
+**/test-results
+**/playwright-report
+.git
+.github
+.env
+.env.*
+!.env.example
+secrets
+*.pem
+*.key
+infrastructure/k8s
+docs

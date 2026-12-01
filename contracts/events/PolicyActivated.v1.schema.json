@@ -72,13 +72,7 @@
             "minimum": 0
           }
         },
-        "required": [
-          "code",
-          "name",
-          "limitMinor",
-          "deductibleMinor",
-          "premiumMinor"
-        ]
+        "required": ["code", "name", "limitMinor", "deductibleMinor", "premiumMinor"]
       }
     },
     "paymentId": {

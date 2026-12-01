@@ -15,7 +15,12 @@ import addFormats from 'ajv-formats';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const errors = [];
 const fail = (where, msg) => errors.push(`${where}: ${msg}`);
-const list = (dir, re) => (existsSync(dir) ? readdirSync(dir).filter((f) => re.test(f)).sort() : []);
+const list = (dir, re) =>
+  existsSync(dir)
+    ? readdirSync(dir)
+        .filter((f) => re.test(f))
+        .sort()
+    : [];
 const newAjv = () => {
   const ajv = new Ajv2020({ allErrors: true, strict: false });
   addFormats(ajv);
@@ -63,7 +68,8 @@ function walkRefs(node, file, at) {
   for (const [k, v] of Object.entries(node)) walkRefs(v, file, `${at}/${k}`);
 }
 
-const deref = (file, obj) => (obj && typeof obj.$ref === 'string' ? (resolveRef(file, obj.$ref) ?? obj) : obj);
+const deref = (file, obj) =>
+  obj && typeof obj.$ref === 'string' ? (resolveRef(file, obj.$ref) ?? obj) : obj;
 
 for (const file of specFiles) {
   let doc;
@@ -77,7 +83,8 @@ for (const file of specFiles) {
     fail(file, 'empty document');
     continue;
   }
-  if (!/^3\.1\.\d+$/.test(String(doc.openapi ?? ''))) fail(file, `openapi must be 3.1.x (got ${doc.openapi})`);
+  if (!/^3\.1\.\d+$/.test(String(doc.openapi ?? '')))
+    fail(file, `openapi must be 3.1.x (got ${doc.openapi})`);
   if (!doc.info?.title) fail(file, 'info.title is required');
   if (!doc.info?.version) fail(file, 'info.version is required');
   if (!doc.paths || typeof doc.paths !== 'object') fail(file, 'paths object is required');
@@ -111,7 +118,8 @@ for (const file of specFiles) {
         .map((x) => deref(file, x))
         .filter((x) => x?.in === 'path')
         .map((x) => x.name);
-      for (const name of pathParams) if (!declared.includes(name)) fail(where, `path parameter {${name}} not declared`);
+      for (const name of pathParams)
+        if (!declared.includes(name)) fail(where, `path parameter {${name}} not declared`);
 
       for (const [status, rawRes] of Object.entries(op.responses ?? {})) {
         if (!rawRes || rawRes.$ref) continue; // shared responses are checked by walkRefs
@@ -135,7 +143,8 @@ for (const file of specFiles) {
 if (specFiles.length === 0) console.warn('openapi  (no contracts/openapi/*.yaml files yet)');
 if (process.argv.includes('--require-all')) {
   for (const svc of list(path.join(root, 'services'), /^[a-z-]+$/)) {
-    if (!specFiles.includes(`${svc}.yaml`)) fail(`contracts/openapi/${svc}.yaml`, 'missing contract for service');
+    if (!specFiles.includes(`${svc}.yaml`))
+      fail(`contracts/openapi/${svc}.yaml`, 'missing contract for service');
   }
 }
 
@@ -170,7 +179,8 @@ if (existsSync(catalogPath)) {
     schemaFiles.map((f) => /^([A-Z][A-Za-z]+)\.v\d+\.schema\.json$/.exec(f)?.[1]).filter(Boolean),
   );
   for (const e of inCatalog) if (!withSchema.has(e)) fail('docs/event-catalog.md', `${e} has no schema file`);
-  for (const e of withSchema) if (!inCatalog.has(e)) fail(`contracts/events`, `${e} is not listed in the event catalog`);
+  for (const e of withSchema)
+    if (!inCatalog.has(e)) fail(`contracts/events`, `${e} is not listed in the event catalog`);
   if (!schemaFiles.includes('envelope.schema.json')) fail('contracts/events', 'envelope.schema.json missing');
   console.log(`catalog  ${inCatalog.size} events listed, ${withSchema.size} with schemas`);
 }

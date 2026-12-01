@@ -10,18 +10,10 @@
       "format": "uuid"
     },
     "role": {
-      "enum": [
-        "client",
-        "agent",
-        "admin"
-      ]
+      "enum": ["client", "agent", "admin"]
     },
     "status": {
-      "enum": [
-        "active",
-        "suspended",
-        "deactivated"
-      ]
+      "enum": ["active", "suspended", "deactivated"]
     },
     "email": {
       "type": "string",
@@ -32,13 +24,7 @@
       "maxLength": 200
     },
     "change": {
-      "enum": [
-        "created",
-        "updated",
-        "status_changed",
-        "role_changed",
-        "assignment_changed"
-      ]
+      "enum": ["created", "updated", "status_changed", "role_changed", "assignment_changed"]
     },
     "assignedClientIds": {
       "type": "array",
@@ -48,12 +34,5 @@
       }
     }
   },
-  "required": [
-    "userId",
-    "role",
-    "status",
-    "email",
-    "displayName",
-    "change"
-  ]
+  "required": ["userId", "role", "status", "email", "displayName", "change"]
 }

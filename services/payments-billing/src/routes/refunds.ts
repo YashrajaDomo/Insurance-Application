@@ -66,14 +66,20 @@ export function refundRoutes(app: FastifyInstance, deps: Deps) {
     const body = parse(createRefundBody, req.body);
 
     const result = await withIdempotency<RefundBody>(deps.db, principal.userId, key, body, async (tx) => {
-      const pay = await tx.one<PaymentRow>('SELECT * FROM payments WHERE id = $1 FOR UPDATE', [body.paymentId]);
+      const pay = await tx.one<PaymentRow>('SELECT * FROM payments WHERE id = $1 FOR UPDATE', [
+        body.paymentId,
+      ]);
       if (!pay) throw notFound('Payment');
       const amountMinor = Number(pay.amount_minor);
       const refundedMinor = Number(pay.refunded_minor);
-      const check = checkRefund({ kind: pay.kind, status: pay.status, amountMinor, refundedMinor }, body.amountMinor);
+      const check = checkRefund(
+        { kind: pay.kind, status: pay.status, amountMinor, refundedMinor },
+        body.amountMinor,
+      );
       if (!check.ok) {
         if (check.reason === 'not_premium') throw conflict('Only premium payments can be refunded');
-        if (check.reason === 'not_refundable_status') throw invalidTransition('Payment', pay.status, 'refunded');
+        if (check.reason === 'not_refundable_status')
+          throw invalidTransition('Payment', pay.status, 'refunded');
         throw conflict(`Refund exceeds the refundable amount (${check.remainingMinor})`);
       }
 
@@ -93,7 +99,20 @@ export function refundRoutes(app: FastifyInstance, deps: Deps) {
       const row = await tx.one<RefundRow>(
         `INSERT INTO refunds (id, payment_id, client_id, policy_id, amount_minor, currency, reason, status, compensation, provider_ref, failure_code, idempotency_key, created_by)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, false, $9, $10, $11, $12) RETURNING *`,
-        [id, pay.id, pay.client_id, pay.policy_id, body.amountMinor, pay.currency, body.reason, refund.status, refund.providerRef, failureCode, key, principal.userId],
+        [
+          id,
+          pay.id,
+          pay.client_id,
+          pay.policy_id,
+          body.amountMinor,
+          pay.currency,
+          body.reason,
+          refund.status,
+          refund.providerRef,
+          failureCode,
+          key,
+          principal.userId,
+        ],
       );
       if (refund.status === 'succeeded') {
         const newRefunded = refundedMinor + body.amountMinor;
@@ -131,7 +150,11 @@ export function refundRoutes(app: FastifyInstance, deps: Deps) {
         resourceId: id,
         outcome: refund.status === 'succeeded' ? 'success' : 'failure',
         correlationId: req.correlationId,
-        details: { paymentId: pay.id, amountMinor: body.amountMinor, ...(failureCode ? { failureCode } : {}) },
+        details: {
+          paymentId: pay.id,
+          amountMinor: body.amountMinor,
+          ...(failureCode ? { failureCode } : {}),
+        },
       });
       return { status: 201, body: refundJson(row!) };
     });

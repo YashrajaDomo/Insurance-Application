@@ -23,6 +23,8 @@ export function formatInvoiceNumber(year: number, seq: number): string {
 
 /** Due date (UTC calendar date, `YYYY-MM-DD`) = issue date + `days`. */
 export function dueDateFrom(issuedAt: Date, days = INVOICE_DUE_DAYS): string {
-  const d = new Date(Date.UTC(issuedAt.getUTCFullYear(), issuedAt.getUTCMonth(), issuedAt.getUTCDate() + days));
+  const d = new Date(
+    Date.UTC(issuedAt.getUTCFullYear(), issuedAt.getUTCMonth(), issuedAt.getUTCDate() + days),
+  );
   return d.toISOString().slice(0, 10);
 }

@@ -2,7 +2,13 @@
 // event consumers and optional seed. Does not listen or start the relay (main.ts / tests do that).
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
-import { bootRuntime, createHttpService, type InMemoryBroker, type Runtime, type TokenVerifier } from '@insurance/service-kit';
+import {
+  bootRuntime,
+  createHttpService,
+  type InMemoryBroker,
+  type Runtime,
+  type TokenVerifier,
+} from '@insurance/service-kit';
 import { configShape } from './config.js';
 import { registerClaimRoutes } from './routes/claims.js';
 import { registerClaimActionRoutes } from './routes/claim-actions.js';
@@ -12,7 +18,11 @@ import { seed } from './seed.js';
 
 type Config = Awaited<ReturnType<typeof boot>>['config'];
 
-function boot(opts: { env?: Record<string, string | undefined>; broker?: InMemoryBroker; verifier?: TokenVerifier }) {
+function boot(opts: {
+  env?: Record<string, string | undefined>;
+  broker?: InMemoryBroker;
+  verifier?: TokenVerifier;
+}) {
   return bootRuntime({
     configShape,
     migrationsDir: fileURLToPath(new URL('../migrations', import.meta.url)),
@@ -28,7 +38,14 @@ export async function buildService(
   const runtime = await boot(opts);
   const { config, db, bus, logger, verifier } = runtime;
 
-  const app = await createHttpService({ name: 'claims', logger, db, bus, verifier, rateLimitPerMinute: config.RATE_LIMIT_PER_MINUTE });
+  const app = await createHttpService({
+    name: 'claims',
+    logger,
+    db,
+    bus,
+    verifier,
+    rateLimitPerMinute: config.RATE_LIMIT_PER_MINUTE,
+  });
   registerClaimRoutes(app, db);
   registerClaimActionRoutes(app, db);
   registerAuditRoutes(app, db);

@@ -12,7 +12,15 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const strict = process.argv.includes('--strict');
 const asJson = process.argv.includes('--json');
-const SKIP = new Set(['node_modules', 'dist', 'coverage', '.git', '.data', 'test-results', 'playwright-report']);
+const SKIP = new Set([
+  'node_modules',
+  'dist',
+  'coverage',
+  '.git',
+  '.data',
+  'test-results',
+  'playwright-report',
+]);
 
 const requirements = readFileSync(path.join(root, 'docs/requirements.md'), 'utf8');
 const defined = [...new Set([...requirements.matchAll(/\*\*(AC-[A-Z]+-\d+)\*\*/g)].map((m) => m[1]))];
@@ -31,7 +39,8 @@ function expand(id) {
   const m = /^(AC-[A-Z]+-)(\d+)\.\.(\d+)$/.exec(id);
   if (!m) return [id];
   const out = [];
-  for (let n = Number(m[2]); n <= Number(m[3]); n++) out.push(`${m[1]}${String(n).padStart(m[2].length, '0')}`);
+  for (let n = Number(m[2]); n <= Number(m[3]); n++)
+    out.push(`${m[1]}${String(n).padStart(m[2].length, '0')}`);
   return out;
 }
 
@@ -73,7 +82,10 @@ if (asJson) {
   if (missing.length) console.log(`Missing: ${missing.join(', ')}`);
   for (const [id, f] of unknown) console.log(`Unknown AC referenced: ${id} (${f})`);
   if (process.env.GITHUB_STEP_SUMMARY) {
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## AC traceability\n\n${lines.join('\n')}\n${summary}\n`);
+    appendFileSync(
+      process.env.GITHUB_STEP_SUMMARY,
+      `## AC traceability\n\n${lines.join('\n')}\n${summary}\n`,
+    );
   }
 }
 

@@ -23,6 +23,7 @@
     "test:integration": "vitest run --project integration",
     "test:e2e": "vitest run --project e2e",
     "test:authz": "vitest run -t \"AUTHZ\"",
+    "trace": "node scripts/trace-acs.mjs",
     "validate:contracts": "node scripts/validate-contracts.mjs",
     "build": "npm run build --workspaces --if-present",
     "dev": "node scripts/dev-local.mjs",

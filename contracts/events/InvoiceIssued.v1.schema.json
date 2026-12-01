@@ -34,13 +34,5 @@
       "format": "date"
     }
   },
-  "required": [
-    "invoiceId",
-    "invoiceNumber",
-    "clientId",
-    "policyId",
-    "amountMinor",
-    "currency",
-    "dueDate"
-  ]
+  "required": ["invoiceId", "invoiceNumber", "clientId", "policyId", "amountMinor", "currency", "dueDate"]
 }

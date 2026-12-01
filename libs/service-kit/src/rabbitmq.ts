@@ -74,7 +74,7 @@ export class RabbitMqEventBus implements EventBus {
   async subscribe({ queue, eventTypes, handler }: Subscription): Promise<void> {
     const ch = this.sub;
     await ch.assertQueue(queue, { durable: true, arguments: { 'x-queue-type': 'quorum' } });
-    await ch.assertQueue(`${this.service}.dlq`, { durable: true });
+    await ch.assertQueue(`${this.service}.dlq`, { durable: true, arguments: { 'x-queue-type': 'quorum' } });
     for (let n = 1; n < this.retry.maxAttempts; n++) {
       await ch.assertQueue(`${queue}.retry.${n}`, {
         durable: true,

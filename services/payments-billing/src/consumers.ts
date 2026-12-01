@@ -86,9 +86,14 @@ async function onPolicyApproved(deps: Deps, tx: Tx, event: EventEnvelope): Promi
     deps.logger.info({ policyId: p.policyId }, 'invoice already exists for policy; ignoring PolicyApproved');
     return;
   }
-  const cancelled = await tx.one('SELECT policy_id FROM policy_cancellations WHERE policy_id = $1', [p.policyId]);
+  const cancelled = await tx.one('SELECT policy_id FROM policy_cancellations WHERE policy_id = $1', [
+    p.policyId,
+  ]);
   if (cancelled) {
-    deps.logger.warn({ policyId: p.policyId }, 'PolicyApproved for an already cancelled policy; no invoice issued');
+    deps.logger.warn(
+      { policyId: p.policyId },
+      'PolicyApproved for an already cancelled policy; no invoice issued',
+    );
     return;
   }
   const now = new Date();
@@ -143,7 +148,9 @@ async function onClaimStatusChanged(deps: Deps, tx: Tx, event: EventEnvelope): P
     deps.logger.warn({ claimId: c.claimId }, 'approved claim without approvedAmountMinor; cannot pay out');
     return undefined;
   }
-  const existing = await tx.one("SELECT id FROM payments WHERE kind = 'claim_payout' AND claim_id = $1", [c.claimId]);
+  const existing = await tx.one("SELECT id FROM payments WHERE kind = 'claim_payout' AND claim_id = $1", [
+    c.claimId,
+  ]);
   if (existing) {
     deps.logger.info({ claimId: c.claimId }, 'claim already paid out; ignoring duplicate approval');
     return undefined;
@@ -162,7 +169,18 @@ async function onClaimStatusChanged(deps: Deps, tx: Tx, event: EventEnvelope): P
     `INSERT INTO payments (id, kind, client_id, policy_id, claim_id, amount_minor, currency, status, provider_ref, failure_code, idempotency_key, created_by)
      VALUES ($1, 'claim_payout', $2, $3, $4, $5, $6, $7, $8, $9, $10, 'system')
      ON CONFLICT DO NOTHING RETURNING id`,
-    [id, c.clientId, c.policyId, c.claimId, c.approvedAmountMinor, c.currency, result.status, result.providerRef, failureCode, key],
+    [
+      id,
+      c.clientId,
+      c.policyId,
+      c.claimId,
+      c.approvedAmountMinor,
+      c.currency,
+      result.status,
+      result.providerRef,
+      failureCode,
+      key,
+    ],
   );
   if (inserted.length === 0) return undefined;
   await recordAudit(tx, {
@@ -172,7 +190,11 @@ async function onClaimStatusChanged(deps: Deps, tx: Tx, event: EventEnvelope): P
     resourceId: id,
     outcome: result.status === 'succeeded' ? 'success' : 'failure',
     correlationId: event.correlationId,
-    details: { claimId: c.claimId, amountMinor: c.approvedAmountMinor, ...(failureCode ? { failureCode } : {}) },
+    details: {
+      claimId: c.claimId,
+      amountMinor: c.approvedAmountMinor,
+      ...(failureCode ? { failureCode } : {}),
+    },
   });
   const common = {
     paymentId: id,
@@ -185,10 +207,15 @@ async function onClaimStatusChanged(deps: Deps, tx: Tx, event: EventEnvelope): P
   };
   const eventType = result.status === 'succeeded' ? 'PaymentSucceeded' : 'PaymentFailed';
   const payload: Record<string, unknown> =
-    result.status === 'succeeded' ? { ...common, providerRef: result.providerRef } : { ...common, failureCode };
+    result.status === 'succeeded'
+      ? { ...common, providerRef: result.providerRef }
+      : { ...common, failureCode };
   await enqueueEvent(
     tx,
-    makeEvent({ eventType, aggregateType: 'payment', aggregateId: id, aggregateVersion: 1, payload }, systemContext(event)),
+    makeEvent(
+      { eventType, aggregateType: 'payment', aggregateId: id, aggregateVersion: 1, payload },
+      systemContext(event),
+    ),
   );
   return result.status;
 }
@@ -234,7 +261,11 @@ async function onPolicyCancelled(deps: Deps, tx: Tx, event: EventEnvelope): Prom
 
   const amountMinor = payment.amountMinor - payment.refundedMinor;
   const key = compensationRefundKey(pay.id);
-  const result = await deps.provider.refund({ providerRef: pay.provider_ref ?? '', amountMinor, idempotencyKey: key });
+  const result = await deps.provider.refund({
+    providerRef: pay.provider_ref ?? '',
+    amountMinor,
+    idempotencyKey: key,
+  });
   if (result.status !== 'succeeded') {
     // Throwing makes the broker retry and finally dead-letter the event for an operator (runbook).
     throw new Error(`compensation refund failed: ${result.failureCode}`);

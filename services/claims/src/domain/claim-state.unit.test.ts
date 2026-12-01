@@ -16,7 +16,12 @@ import {
   type PolicySnapshot,
 } from './claim-state.js';
 
-const ALLOWED = new Set(['submitted->under_review', 'under_review->approved', 'under_review->rejected', 'approved->paid']);
+const ALLOWED = new Set([
+  'submitted->under_review',
+  'under_review->approved',
+  'under_review->rejected',
+  'approved->paid',
+]);
 
 describe('claim state machine', () => {
   for (const from of CLAIM_STATUSES) {
@@ -25,7 +30,10 @@ describe('claim state machine', () => {
       it(`[AC-CLM-02] ${ok ? 'allows' : 'rejects'} ${from} -> ${to}`, () => {
         expect(canTransition(from, to)).toBe(ok);
         if (ok) expect(() => assertTransition(from, to)).not.toThrow();
-        else expect(() => assertTransition(from, to)).toThrow(expect.objectContaining({ code: 'INVALID_STATE_TRANSITION', status: 409 }));
+        else
+          expect(() => assertTransition(from, to)).toThrow(
+            expect.objectContaining({ code: 'INVALID_STATE_TRANSITION', status: 409 }),
+          );
       });
     }
   }
@@ -52,7 +60,13 @@ describe('claim invariants', () => {
     expiryDate: '2026-12-31',
     coverages: [{ code: 'COLL', limitMinor: 500_000 }],
   };
-  const base = { policy, coverageCode: 'COLL', incidentDate: '2026-03-01', claimedAmountMinor: 100_000, today: '2026-06-01' };
+  const base = {
+    policy,
+    coverageCode: 'COLL',
+    incidentDate: '2026-03-01',
+    claimedAmountMinor: 100_000,
+    today: '2026-06-01',
+  };
 
   it('[AC-CLM-01] accepts a valid submission and returns the coverage', () => {
     expect(validateSubmission(base)).toEqual({ errors: [], coverage: { code: 'COLL', limitMinor: 500_000 } });
@@ -75,7 +89,9 @@ describe('claim invariants', () => {
     expect(incidentDateErrors('2026-06-02', policy, '2026-06-01')).toHaveLength(1); // future
     expect(incidentDateErrors('2026-12-31', policy, '2027-02-01')).toEqual([]);
     expect(incidentDateErrors('2027-01-01', policy, '2027-02-01')).toHaveLength(1); // after expiry
-    expect(incidentDateErrors('2026-03-01', { effectiveDate: null, expiryDate: null }, '2026-06-01')).toHaveLength(1);
+    expect(
+      incidentDateErrors('2026-03-01', { effectiveDate: null, expiryDate: null }, '2026-06-01'),
+    ).toHaveLength(1);
   });
 
   it('[AC-CLM-01] claimed amount must be > 0 and <= coverage limit', () => {
@@ -84,7 +100,9 @@ describe('claim invariants', () => {
     expect(claimedAmountErrors(11, 10)).toHaveLength(1);
     expect(claimedAmountErrors(0, 10)).toHaveLength(1);
     expect(claimedAmountErrors(1.5, 10)).toHaveLength(1);
-    expect(validateSubmission({ ...base, claimedAmountMinor: 500_001 }).errors[0]?.path).toBe('claimedAmountMinor');
+    expect(validateSubmission({ ...base, claimedAmountMinor: 500_001 }).errors[0]?.path).toBe(
+      'claimedAmountMinor',
+    );
   });
 
   it('[AC-CLM-03] approved amount must be <= claimed and <= coverage limit', () => {

@@ -29,7 +29,16 @@ import {
   validateSubmission,
   type PolicyCoverage,
 } from '../domain/claim-state.js';
-import { CLAIM_COLUMNS, addHistory, claimDetail, findClaim, listHistory, nextClaimNumber, toClaim, type ClaimRow } from '../claim-store.js';
+import {
+  CLAIM_COLUMNS,
+  addHistory,
+  claimDetail,
+  findClaim,
+  listHistory,
+  nextClaimNumber,
+  toClaim,
+  type ClaimRow,
+} from '../claim-store.js';
 import { assertPolicyAccess, loadAccessibleClaim } from './access.js';
 
 const idParams = z.object({ id: z.uuid() }).strict();
@@ -80,7 +89,9 @@ async function findPolicy(db: Queryable, policyId: string) {
   );
   const r = rows[0];
   if (!r) return undefined;
-  const coverages = (typeof r.coverages === 'string' ? JSON.parse(r.coverages) : r.coverages) as PolicyCoverage[];
+  const coverages = (
+    typeof r.coverages === 'string' ? JSON.parse(r.coverages) : r.coverages
+  ) as PolicyCoverage[];
   return {
     policyNumber: r.policy_number,
     clientId: r.client_id,
@@ -97,7 +108,10 @@ function ifMatchVersion(header: string | string[] | undefined): number | undefin
   const raw = Array.isArray(header) ? header[0] : header;
   if (raw === undefined) return undefined;
   const m = /^(?:W\/)?"?(\d{1,9})"?$/.exec(raw.trim());
-  if (!m) throw new AppError('VALIDATION_FAILED', 'Invalid If-Match header', [{ path: 'If-Match', message: 'must be "<version>"' }]);
+  if (!m)
+    throw new AppError('VALIDATION_FAILED', 'Invalid If-Match header', [
+      { path: 'If-Match', message: 'must be "<version>"' },
+    ]);
   return Number(m[1]);
 }
 
@@ -123,10 +137,29 @@ export function registerClaimRoutes(app: FastifyInstance, db: Db): void {
         `INSERT INTO claims (id, claim_number, client_id, policy_id, policy_number, coverage_code, coverage_limit_minor,
            incident_date, description, claimed_amount_minor, currency, status, created_by)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'submitted',$12)`,
-        [id, claimNumber, policy.clientId, body.policyId, policy.policyNumber, body.coverageCode, coverage!.limitMinor,
-          body.incidentDate, body.description, body.claimedAmountMinor, policy.currency, p.userId],
+        [
+          id,
+          claimNumber,
+          policy.clientId,
+          body.policyId,
+          policy.policyNumber,
+          body.coverageCode,
+          coverage!.limitMinor,
+          body.incidentDate,
+          body.description,
+          body.claimedAmountMinor,
+          policy.currency,
+          p.userId,
+        ],
       );
-      await addHistory(tx, { claimId: id, from: null, to: 'submitted', actorId: p.userId, actorRole: p.role, correlationId: req.correlationId });
+      await addHistory(tx, {
+        claimId: id,
+        from: null,
+        to: 'submitted',
+        actorId: p.userId,
+        actorRole: p.role,
+        correlationId: req.correlationId,
+      });
       await recordAudit(tx, {
         actor: p,
         action: 'claim.submit',
@@ -193,7 +226,12 @@ export function registerClaimRoutes(app: FastifyInstance, db: Db): void {
       from: 'claims',
       where,
       params,
-      sortable: { createdAt: 'created_at', incidentDate: 'incident_date', claimedAmountMinor: 'claimed_amount_minor', status: 'status' },
+      sortable: {
+        createdAt: 'created_at',
+        incidentDate: 'incident_date',
+        claimedAmountMinor: 'claimed_amount_minor',
+        status: 'status',
+      },
       defaultSort: '-createdAt',
       query: q,
     });
@@ -223,10 +261,17 @@ export function registerClaimRoutes(app: FastifyInstance, db: Db): void {
       assertEditable(claim.status);
 
       const errors = [];
-      if (body.claimedAmountMinor !== undefined) errors.push(...claimedAmountErrors(body.claimedAmountMinor, Number(claim.coverage_limit_minor)));
+      if (body.claimedAmountMinor !== undefined)
+        errors.push(...claimedAmountErrors(body.claimedAmountMinor, Number(claim.coverage_limit_minor)));
       if (body.incidentDate !== undefined) {
         const policy = await findPolicy(tx, claim.policy_id);
-        errors.push(...incidentDateErrors(body.incidentDate, policy ?? { effectiveDate: null, expiryDate: null }, utcToday()));
+        errors.push(
+          ...incidentDateErrors(
+            body.incidentDate,
+            policy ?? { effectiveDate: null, expiryDate: null },
+            utcToday(),
+          ),
+        );
       }
       throwIfErrors(errors);
 

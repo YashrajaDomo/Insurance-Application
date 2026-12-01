@@ -2,7 +2,7 @@
 // Moves dead-lettered messages from `<service>.dlq` back to the queue they failed on (header `x-queue`,
 // default `<service>.events`) with a fresh retry budget. Fix the root cause first (see docs/runbook.md).
 // Usage: node scripts/dlq-replay.mjs <service> [--dry-run] [--limit N]
-// Broker URL: EVENT_BUS_URL, else amqp://insurance:$RABBITMQ_PASSWORD@localhost:5672/insurance
+// Broker URL: EVENT_BUS_URL, else amqp://insurance:$RABBITMQ_PASSWORD@localhost:5672
 import amqp from 'amqplib';
 
 const args = process.argv.slice(2);
@@ -17,7 +17,7 @@ if (!service || !/^[a-z-]+$/.test(service)) {
 
 const url =
   process.env.EVENT_BUS_URL ??
-  `amqp://insurance:${encodeURIComponent(process.env.RABBITMQ_PASSWORD ?? '')}@localhost:5672/insurance`;
+  `amqp://insurance:${encodeURIComponent(process.env.RABBITMQ_PASSWORD ?? '')}@localhost:5672`;
 const dlq = `${service}.dlq`;
 const conn = await amqp.connect(url);
 const ch = await conn.createConfirmChannel();

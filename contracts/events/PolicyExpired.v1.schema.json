@@ -22,10 +22,5 @@
       "format": "date"
     }
   },
-  "required": [
-    "policyId",
-    "policyNumber",
-    "clientId",
-    "expiryDate"
-  ]
+  "required": ["policyId", "policyNumber", "clientId", "expiryDate"]
 }

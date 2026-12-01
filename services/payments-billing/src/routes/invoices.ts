@@ -1,7 +1,14 @@
 // GET /v1/invoices and GET /v1/invoices/{id}: read-only, scoped to the caller's accessible clients.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { AccessPolicy, listQuerySchema, notFound, parse, requirePrincipal, runListQuery } from '@insurance/service-kit';
+import {
+  AccessPolicy,
+  listQuerySchema,
+  notFound,
+  parse,
+  requirePrincipal,
+  runListQuery,
+} from '@insurance/service-kit';
 import type { Deps } from '../deps.js';
 import { INVOICE_COLUMNS, invoiceJson, type InvoiceRow } from '../rows.js';
 

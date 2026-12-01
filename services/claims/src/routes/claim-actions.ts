@@ -14,8 +14,22 @@ import {
   type Db,
   type Tx,
 } from '@insurance/service-kit';
-import { approvalErrors, assertEditable, assertTransition, throwIfErrors, type ClaimStatus } from '../domain/claim-state.js';
-import { addHistory, claimDetail, findClaim, statusChangedPayload, toEvidence, toNote, type ClaimRow } from '../claim-store.js';
+import {
+  approvalErrors,
+  assertEditable,
+  assertTransition,
+  throwIfErrors,
+  type ClaimStatus,
+} from '../domain/claim-state.js';
+import {
+  addHistory,
+  claimDetail,
+  findClaim,
+  statusChangedPayload,
+  toEvidence,
+  toNote,
+  type ClaimRow,
+} from '../claim-store.js';
 import { loadAccessibleClaim, requireRoleAudited } from './access.js';
 
 const idParams = z.object({ id: z.uuid() }).strict();
@@ -57,7 +71,15 @@ async function changeStatus(
      WHERE id = $1 RETURNING version`,
     [claim.id, to, set.assessorId ?? null, set.approvedAmountMinor ?? null, set.reason ?? null],
   );
-  await addHistory(tx, { claimId: claim.id, from, to, actorId: p.userId, actorRole: p.role, reason: set.reason ?? null, correlationId: req.correlationId });
+  await addHistory(tx, {
+    claimId: claim.id,
+    from,
+    to,
+    actorId: p.userId,
+    actorRole: p.role,
+    reason: set.reason ?? null,
+    correlationId: req.correlationId,
+  });
   await recordAudit(tx, {
     actor: p,
     action,
@@ -94,14 +116,20 @@ export function registerClaimActionRoutes(app: FastifyInstance, db: Db): void {
     const evidence = await db.tx(async (tx) => {
       const claim = (await findClaim(tx, id, true))!;
       assertEditable(claim.status);
-      const doc = await tx.one<{ owner_client_id: string; kind: string; file_name: string; content_type: string; size_bytes: number }>(
+      const doc = await tx.one<{
+        owner_client_id: string;
+        kind: string;
+        file_name: string;
+        content_type: string;
+        size_bytes: number;
+      }>(
         'SELECT owner_client_id, kind, file_name, content_type, size_bytes FROM document_projection WHERE document_id = $1',
         [body.documentId],
       );
       // One message for all three cases so other clients' documents are not disclosed.
       if (!doc || doc.kind !== 'claim_evidence' || doc.owner_client_id !== claim.client_id) {
         throw new AppError('VALIDATION_FAILED', 'Request validation failed', [
-          { path: 'documentId', message: 'must be a claim_evidence document of the claim\'s client' },
+          { path: 'documentId', message: "must be a claim_evidence document of the claim's client" },
         ]);
       }
       const inserted = await tx.query<{
@@ -141,7 +169,14 @@ export function registerClaimActionRoutes(app: FastifyInstance, db: Db): void {
     await loadAccessibleClaim(db, req, id, 'claim.note.add');
 
     const note = await db.tx(async (tx) => {
-      const rows = await tx.query<{ id: string; claim_id: string; author_id: string; author_role: string; message: string; created_at: Date }>(
+      const rows = await tx.query<{
+        id: string;
+        claim_id: string;
+        author_id: string;
+        author_role: string;
+        message: string;
+        created_at: Date;
+      }>(
         `INSERT INTO claim_notes (id, claim_id, author_id, author_role, message) VALUES ($1, $2, $3, $4, $5)
          RETURNING id, claim_id, author_id, author_role, message, created_at`,
         [randomUUID(), id, p.userId, p.role, body.message],
@@ -170,9 +205,10 @@ export function registerClaimActionRoutes(app: FastifyInstance, db: Db): void {
     return db.tx(async (tx) => {
       const claim = (await findClaim(tx, id, true))!;
       assertTransition(claim.status, 'under_review');
-      const assessor = await tx.one<{ role: string; status: string }>('SELECT role, status FROM user_projection WHERE user_id = $1', [
-        body.assessorId,
-      ]);
+      const assessor = await tx.one<{ role: string; status: string }>(
+        'SELECT role, status FROM user_projection WHERE user_id = $1',
+        [body.assessorId],
+      );
       if (!assessor || assessor.role !== 'admin' || assessor.status !== 'active') {
         throwIfErrors([{ path: 'assessorId', message: 'must be an active admin user' }]);
       }
@@ -199,8 +235,17 @@ export function registerClaimActionRoutes(app: FastifyInstance, db: Db): void {
       if (body.decision === 'approve') {
         assertTransition(claim.status, 'approved');
         const amount = body.approvedAmountMinor!;
-        throwIfErrors(approvalErrors(amount, Number(claim.claimed_amount_minor), Number(claim.coverage_limit_minor)));
-        await changeStatus(tx, req, claim, 'approved', { approvedAmountMinor: amount, reason: body.reason }, 'claim.approve');
+        throwIfErrors(
+          approvalErrors(amount, Number(claim.claimed_amount_minor), Number(claim.coverage_limit_minor)),
+        );
+        await changeStatus(
+          tx,
+          req,
+          claim,
+          'approved',
+          { approvedAmountMinor: amount, reason: body.reason },
+          'claim.approve',
+        );
       } else {
         assertTransition(claim.status, 'rejected');
         await changeStatus(tx, req, claim, 'rejected', { reason: body.reason }, 'claim.reject');

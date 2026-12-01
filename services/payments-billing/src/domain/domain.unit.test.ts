@@ -33,16 +33,33 @@ describe('invoice domain', () => {
 });
 
 describe('payment domain', () => {
-  const paid = { kind: 'premium' as const, status: 'succeeded' as const, amountMinor: 1000, refundedMinor: 0 };
+  const paid = {
+    kind: 'premium' as const,
+    status: 'succeeded' as const,
+    amountMinor: 1000,
+    refundedMinor: 0,
+  };
 
   it('[AC-PAY-06] refunds are limited to the remaining amount of succeeded premium payments', () => {
     expect(checkRefund(paid, 1000)).toEqual({ ok: true, remainingMinor: 1000 });
     expect(checkRefund({ ...paid, status: 'partially_refunded', refundedMinor: 400 }, 600).ok).toBe(true);
-    expect(checkRefund({ ...paid, status: 'partially_refunded', refundedMinor: 400 }, 601)).toMatchObject({ ok: false, reason: 'exceeds_remaining' });
+    expect(checkRefund({ ...paid, status: 'partially_refunded', refundedMinor: 400 }, 601)).toMatchObject({
+      ok: false,
+      reason: 'exceeds_remaining',
+    });
     expect(checkRefund(paid, 0)).toMatchObject({ ok: false, reason: 'exceeds_remaining' });
-    expect(checkRefund({ ...paid, status: 'failed' }, 1)).toMatchObject({ ok: false, reason: 'not_refundable_status' });
-    expect(checkRefund({ ...paid, status: 'refunded', refundedMinor: 1000 }, 1)).toMatchObject({ ok: false, reason: 'not_refundable_status' });
-    expect(checkRefund({ ...paid, kind: 'claim_payout' }, 1)).toMatchObject({ ok: false, reason: 'not_premium' });
+    expect(checkRefund({ ...paid, status: 'failed' }, 1)).toMatchObject({
+      ok: false,
+      reason: 'not_refundable_status',
+    });
+    expect(checkRefund({ ...paid, status: 'refunded', refundedMinor: 1000 }, 1)).toMatchObject({
+      ok: false,
+      reason: 'not_refundable_status',
+    });
+    expect(checkRefund({ ...paid, kind: 'claim_payout' }, 1)).toMatchObject({
+      ok: false,
+      reason: 'not_premium',
+    });
   });
 
   it('[AC-PAY-06] payment status follows the cumulative refunded amount', () => {

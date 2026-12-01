@@ -62,7 +62,10 @@ export function toClaim(r: ClaimRow) {
 }
 
 export async function findClaim(db: Queryable, id: string, forUpdate = false): Promise<ClaimRow | undefined> {
-  const rows = await db.query<ClaimRow>(`SELECT ${CLAIM_COLUMNS} FROM claims WHERE id = $1 ${forUpdate ? 'FOR UPDATE' : ''}`, [id]);
+  const rows = await db.query<ClaimRow>(
+    `SELECT ${CLAIM_COLUMNS} FROM claims WHERE id = $1 ${forUpdate ? 'FOR UPDATE' : ''}`,
+    [id],
+  );
   return rows[0];
 }
 
@@ -125,7 +128,14 @@ export function toEvidence(r: {
   };
 }
 
-export function toNote(r: { id: string; claim_id: string; author_id: string; author_role: string; message: string; created_at: Date | string }) {
+export function toNote(r: {
+  id: string;
+  claim_id: string;
+  author_id: string;
+  author_role: string;
+  message: string;
+  created_at: Date | string;
+}) {
   return {
     id: r.id,
     claimId: r.claim_id,
@@ -137,7 +147,14 @@ export function toNote(r: { id: string; claim_id: string; author_id: string; aut
 }
 
 export async function listNotes(db: Queryable, claimId: string) {
-  const rows = await db.query<{ id: string; claim_id: string; author_id: string; author_role: string; message: string; created_at: Date }>(
+  const rows = await db.query<{
+    id: string;
+    claim_id: string;
+    author_id: string;
+    author_role: string;
+    message: string;
+    created_at: Date;
+  }>(
     'SELECT id, claim_id, author_id, author_role, message, created_at FROM claim_notes WHERE claim_id = $1 ORDER BY created_at, id',
     [claimId],
   );
@@ -171,7 +188,15 @@ export async function nextClaimNumber(tx: Queryable, now: Date = new Date()): Pr
 /** Appends one row to the claim's status history. */
 export async function addHistory(
   tx: Queryable,
-  h: { claimId: string; from: ClaimStatus | null; to: ClaimStatus; actorId: string; actorRole: string; reason?: string | null; correlationId: string },
+  h: {
+    claimId: string;
+    from: ClaimStatus | null;
+    to: ClaimStatus;
+    actorId: string;
+    actorRole: string;
+    reason?: string | null;
+    correlationId: string;
+  },
 ): Promise<void> {
   await tx.query(
     `INSERT INTO claim_history (id, claim_id, seq, from_status, to_status, actor_id, actor_role, reason, correlation_id)

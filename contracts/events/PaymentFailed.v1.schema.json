@@ -10,10 +10,7 @@
       "format": "uuid"
     },
     "kind": {
-      "enum": [
-        "premium",
-        "claim_payout"
-      ]
+      "enum": ["premium", "claim_payout"]
     },
     "clientId": {
       "type": "string",
@@ -44,12 +41,5 @@
       "maxLength": 64
     }
   },
-  "required": [
-    "paymentId",
-    "kind",
-    "clientId",
-    "amountMinor",
-    "currency",
-    "failureCode"
-  ]
+  "required": ["paymentId", "kind", "clientId", "amountMinor", "currency", "failureCode"]
 }

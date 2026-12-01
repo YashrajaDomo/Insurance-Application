@@ -61,18 +61,10 @@
           "maxLength": 64
         },
         "role": {
-          "enum": [
-            "client",
-            "agent",
-            "admin",
-            "system"
-          ]
+          "enum": ["client", "agent", "admin", "system"]
         }
       },
-      "required": [
-        "id",
-        "role"
-      ]
+      "required": ["id", "role"]
     },
     "correlationId": {
       "type": "string",

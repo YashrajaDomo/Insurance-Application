@@ -83,7 +83,10 @@ export function paymentRoutes(app: FastifyInstance, deps: Deps) {
     let result;
     try {
       result = await withIdempotency<PaymentBody>(deps.db, principal.userId, key, body, async (tx) => {
-        const inv = await tx.one<InvoiceRow>(`SELECT ${INVOICE_COLUMNS} FROM invoices WHERE id = $1 FOR UPDATE`, [body.invoiceId]);
+        const inv = await tx.one<InvoiceRow>(
+          `SELECT ${INVOICE_COLUMNS} FROM invoices WHERE id = $1 FOR UPDATE`,
+          [body.invoiceId],
+        );
         if (!inv) throw notFound('Invoice');
         if (inv.client_id !== principal.userId) {
           crossAccount = true;
@@ -122,7 +125,19 @@ export function paymentRoutes(app: FastifyInstance, deps: Deps) {
         const row = await tx.one<PaymentRow>(
           `INSERT INTO payments (id, kind, client_id, invoice_id, policy_id, amount_minor, currency, status, provider_ref, failure_code, idempotency_key, created_by)
            VALUES ($1, 'premium', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
-          [id, inv.client_id, inv.id, inv.policy_id, amountMinor, inv.currency, charge.status, charge.providerRef, failureCode, key, principal.userId],
+          [
+            id,
+            inv.client_id,
+            inv.id,
+            inv.policy_id,
+            amountMinor,
+            inv.currency,
+            charge.status,
+            charge.providerRef,
+            failureCode,
+            key,
+            principal.userId,
+          ],
         );
         const common = {
           paymentId: id,
@@ -141,7 +156,13 @@ export function paymentRoutes(app: FastifyInstance, deps: Deps) {
           await enqueueEvent(
             tx,
             makeEvent(
-              { eventType: 'PaymentSucceeded', aggregateType: 'payment', aggregateId: id, aggregateVersion: 1, payload: { ...common, providerRef: charge.providerRef } },
+              {
+                eventType: 'PaymentSucceeded',
+                aggregateType: 'payment',
+                aggregateId: id,
+                aggregateVersion: 1,
+                payload: { ...common, providerRef: charge.providerRef },
+              },
               ctx,
             ),
           );
@@ -149,7 +170,13 @@ export function paymentRoutes(app: FastifyInstance, deps: Deps) {
           await enqueueEvent(
             tx,
             makeEvent(
-              { eventType: 'PaymentFailed', aggregateType: 'payment', aggregateId: id, aggregateVersion: 1, payload: { ...common, failureCode: failureCode! } },
+              {
+                eventType: 'PaymentFailed',
+                aggregateType: 'payment',
+                aggregateId: id,
+                aggregateVersion: 1,
+                payload: { ...common, failureCode: failureCode! },
+              },
               ctx,
             ),
           );

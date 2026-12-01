@@ -1,0 +1,6 @@
+# Time-boxed Trivy exceptions. Every entry MUST have: ticket, owner, expiry (max 30 days), security approver.
+# Expired entries are removed in the weekly security review. Process: docs/ci-cd.md#vulnerability-gate
+#
+# Format:
+# # SEC-123 | owner: @team | expires: 2027-01-15 | approved: @security-lead | reason: not reachable, fix pending upstream
+# CVE-2026-00000

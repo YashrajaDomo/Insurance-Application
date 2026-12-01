@@ -75,7 +75,16 @@ async function onPolicyActivated(tx: Tx, event: EventEnvelope) {
        effective_date = EXCLUDED.effective_date, expiry_date = EXCLUDED.expiry_date, currency = EXCLUDED.currency,
        coverages = EXCLUDED.coverages, source_version = EXCLUDED.source_version, updated_at = now()
      WHERE policy_projection.source_version < EXCLUDED.source_version`,
-    [p.policyId, p.policyNumber, p.clientId, p.effectiveDate, p.expiryDate, p.currency, JSON.stringify(coverages), event.aggregateVersion],
+    [
+      p.policyId,
+      p.policyNumber,
+      p.clientId,
+      p.effectiveDate,
+      p.expiryDate,
+      p.currency,
+      JSON.stringify(coverages),
+      event.aggregateVersion,
+    ],
   );
 }
 
@@ -100,7 +109,17 @@ async function onDocumentUploaded(tx: Tx, event: EventEnvelope) {
        related_id = EXCLUDED.related_id, file_name = EXCLUDED.file_name, content_type = EXCLUDED.content_type,
        size_bytes = EXCLUDED.size_bytes, sha256 = EXCLUDED.sha256, source_version = EXCLUDED.source_version, updated_at = now()
      WHERE document_projection.source_version < EXCLUDED.source_version`,
-    [p.documentId, p.ownerClientId, p.kind, p.relatedId ?? null, p.fileName, p.contentType, p.sizeBytes, p.sha256, event.aggregateVersion],
+    [
+      p.documentId,
+      p.ownerClientId,
+      p.kind,
+      p.relatedId ?? null,
+      p.fileName,
+      p.contentType,
+      p.sizeBytes,
+      p.sha256,
+      event.aggregateVersion,
+    ],
   );
 }
 
@@ -110,7 +129,10 @@ async function onPaymentSucceeded(tx: Tx, event: EventEnvelope, logger: Logger) 
   if (p.kind !== 'claim_payout' || !p.claimId) return;
   const claim = await findClaim(tx, p.claimId, true);
   if (!claim || claim.status !== 'approved') {
-    logger.warn({ eventId: event.eventId, claimId: p.claimId, status: claim?.status ?? 'missing' }, 'claim payout ignored: claim not approved');
+    logger.warn(
+      { eventId: event.eventId, claimId: p.claimId, status: claim?.status ?? 'missing' },
+      'claim payout ignored: claim not approved',
+    );
     return;
   }
   const rows = await tx.query<{ version: number }>(
@@ -119,7 +141,14 @@ async function onPaymentSucceeded(tx: Tx, event: EventEnvelope, logger: Logger) 
   );
   const version = rows[0]!.version;
   const system = { userId: 'system', role: 'system' } as const;
-  await addHistory(tx, { claimId: claim.id, from: 'approved', to: 'paid', actorId: 'system', actorRole: 'system', correlationId: event.correlationId });
+  await addHistory(tx, {
+    claimId: claim.id,
+    from: 'approved',
+    to: 'paid',
+    actorId: 'system',
+    actorRole: 'system',
+    correlationId: event.correlationId,
+  });
   await recordAudit(tx, {
     actor: system,
     action: 'claim.paid',
@@ -129,7 +158,12 @@ async function onPaymentSucceeded(tx: Tx, event: EventEnvelope, logger: Logger) 
     correlationId: event.correlationId,
     details: { from: 'approved', to: 'paid', paymentId: p.paymentId },
   });
-  const ctx = { producer: 'claims', actor: system, correlationId: event.correlationId, causationId: event.eventId };
+  const ctx = {
+    producer: 'claims',
+    actor: system,
+    correlationId: event.correlationId,
+    causationId: event.eventId,
+  };
   const approved = Number(claim.approved_amount_minor);
   await enqueueEvent(
     tx,
@@ -170,7 +204,14 @@ async function onPaymentSucceeded(tx: Tx, event: EventEnvelope, logger: Logger) 
 export async function subscribeConsumers(db: Db, bus: EventBus, logger: Logger): Promise<void> {
   await bus.subscribe({
     queue: 'claims.events',
-    eventTypes: ['IdentityChanged', 'PolicyActivated', 'PolicyCancelled', 'PolicyExpired', 'DocumentUploaded', 'PaymentSucceeded'],
+    eventTypes: [
+      'IdentityChanged',
+      'PolicyActivated',
+      'PolicyCancelled',
+      'PolicyExpired',
+      'DocumentUploaded',
+      'PaymentSucceeded',
+    ],
     handler: async (event) => {
       await consumeOnce(db, CONSUMER, event, async (tx) => {
         switch (event.eventType) {

@@ -7,6 +7,9 @@ export function registerAuditRoutes(app: FastifyInstance, db: Db): void {
     requireRole(req, 'admin');
     const q = parse(auditListQuery.strict(), req.query);
     const page = await listAudit(db, q);
-    return { data: page.data.map((r) => ({ ...r, occurredAt: new Date(r.occurredAt).toISOString() })), page: page.page };
+    return {
+      data: page.data.map((r) => ({ ...r, occurredAt: new Date(r.occurredAt).toISOString() })),
+      page: page.page,
+    };
   });
 }

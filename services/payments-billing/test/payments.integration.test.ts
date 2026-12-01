@@ -16,7 +16,14 @@ describe('premium payments', () => {
     expect(res.statusCode).toBe(201);
     expect(res.headers['x-correlation-id']).toBeTruthy();
     const p = res.json();
-    expect(p).toMatchObject({ kind: 'premium', status: 'succeeded', amountMinor: 99900, invoiceId: inv.id, policyId: inv.policyId, clientId: USERS.carol.userId });
+    expect(p).toMatchObject({
+      kind: 'premium',
+      status: 'succeeded',
+      amountMinor: 99900,
+      invoiceId: inv.id,
+      policyId: inv.policyId,
+      clientId: USERS.carol.userId,
+    });
     expect(p.providerRef).toMatch(/^mock_ch_/);
 
     const after = (await h.request('carol', 'GET', `/v1/invoices/${inv.id}`)).json();
@@ -25,7 +32,12 @@ describe('premium payments', () => {
 
     const events = await h.flush();
     const ev = events.find((e) => e.eventType === 'PaymentSucceeded' && e.aggregateId === p.id);
-    expect(ev?.payload).toMatchObject({ kind: 'premium', invoiceId: inv.id, policyId: inv.policyId, amountMinor: 99900 });
+    expect(ev?.payload).toMatchObject({
+      kind: 'premium',
+      invoiceId: inv.id,
+      policyId: inv.policyId,
+      amountMinor: 99900,
+    });
     expect(ev?.correlationId).toBe(res.headers['x-correlation-id']);
   });
 
@@ -38,7 +50,9 @@ describe('premium payments', () => {
     expect(funds.json()).toMatchObject({ status: 'failed', failureCode: 'insufficient_funds' });
     expect((await h.request('carol', 'GET', `/v1/invoices/${inv.id}`)).json().status).toBe('open');
     const events = await h.flush();
-    expect(events.find((e) => e.eventType === 'PaymentFailed' && e.aggregateId === declined.json().id)?.payload).toMatchObject({
+    expect(
+      events.find((e) => e.eventType === 'PaymentFailed' && e.aggregateId === declined.json().id)?.payload,
+    ).toMatchObject({
       failureCode: 'card_declined',
       invoiceId: inv.id,
     });
@@ -49,12 +63,35 @@ describe('premium payments', () => {
   it('[AC-PAY-04] card data is never accepted: extra fields, PAN in token, unknown token ⇒ 400', async () => {
     const inv = await h.issueInvoice('carol');
     const key = { 'idempotency-key': `key-${randomUUID()}` };
-    const extra = await h.request('carol', 'POST', '/v1/payments', { invoiceId: inv.id, paymentMethodToken: 'tok_visa_success', cardNumber: '4242424242424242', cvc: '123' }, key);
+    const extra = await h.request(
+      'carol',
+      'POST',
+      '/v1/payments',
+      {
+        invoiceId: inv.id,
+        paymentMethodToken: 'tok_visa_success',
+        cardNumber: '4242424242424242',
+        cvc: '123',
+      },
+      key,
+    );
     expect(extra.statusCode).toBe(400);
     expect(extra.json().code).toBe('VALIDATION_FAILED');
-    const pan = await h.request('carol', 'POST', '/v1/payments', { invoiceId: inv.id, paymentMethodToken: '4242 4242 4242 4242' }, { 'idempotency-key': `key-${randomUUID()}` });
+    const pan = await h.request(
+      'carol',
+      'POST',
+      '/v1/payments',
+      { invoiceId: inv.id, paymentMethodToken: '4242 4242 4242 4242' },
+      { 'idempotency-key': `key-${randomUUID()}` },
+    );
     expect(pan.statusCode).toBe(400);
-    const amount = await h.request('carol', 'POST', '/v1/payments', { invoiceId: inv.id, paymentMethodToken: 'tok_visa_success', amountMinor: 1 }, { 'idempotency-key': `key-${randomUUID()}` });
+    const amount = await h.request(
+      'carol',
+      'POST',
+      '/v1/payments',
+      { invoiceId: inv.id, paymentMethodToken: 'tok_visa_success', amountMinor: 1 },
+      { 'idempotency-key': `key-${randomUUID()}` },
+    );
     expect(amount.statusCode).toBe(400);
     const unknown = await h.pay('carol', inv.id, 'tok_unknown');
     expect(unknown.statusCode).toBe(400);
@@ -63,7 +100,10 @@ describe('premium payments', () => {
 
   it('[AC-PAY-02] missing Idempotency-Key ⇒ 400 IDEMPOTENCY_KEY_REQUIRED; malformed key ⇒ 400', async () => {
     const inv = await h.issueInvoice('carol');
-    const res = await h.request('carol', 'POST', '/v1/payments', { invoiceId: inv.id, paymentMethodToken: 'tok_visa_success' });
+    const res = await h.request('carol', 'POST', '/v1/payments', {
+      invoiceId: inv.id,
+      paymentMethodToken: 'tok_visa_success',
+    });
     expect(res.statusCode).toBe(400);
     expect(res.json().code).toBe('IDEMPOTENCY_KEY_REQUIRED');
     const bad = await h.pay('carol', inv.id, 'tok_visa_success', 'short');
@@ -137,7 +177,11 @@ describe('premium payments', () => {
 
 describe('invoice & payment listing', () => {
   it('[AC-PAY-05][AC-LST-01] payment history paginates, filters and sorts with the standard envelope', async () => {
-    const page = await h.request('carol', 'GET', '/v1/payments?page=1&pageSize=2&sort=-amountMinor&kind=premium');
+    const page = await h.request(
+      'carol',
+      'GET',
+      '/v1/payments?page=1&pageSize=2&sort=-amountMinor&kind=premium',
+    );
     expect(page.statusCode).toBe(200);
     const body = page.json();
     expect(body.data).toHaveLength(2);
@@ -147,7 +191,9 @@ describe('invoice & payment listing', () => {
     const failed = (await h.request('carol', 'GET', '/v1/payments?status=failed')).json();
     expect(failed.data.length).toBeGreaterThan(0);
     expect(failed.data.every((p: { status: string }) => p.status === 'failed')).toBe(true);
-    const future = (await h.request('carol', 'GET', `/v1/payments?from=${new Date(Date.now() + 60_000).toISOString()}`)).json();
+    const future = (
+      await h.request('carol', 'GET', `/v1/payments?from=${new Date(Date.now() + 60_000).toISOString()}`)
+    ).json();
     expect(future.data).toHaveLength(0);
   });
 
@@ -167,23 +213,42 @@ describe('refunds', () => {
     const inv = await h.issueInvoice('dave', 10000);
     const p = (await h.pay('dave', inv.id)).json();
     const refund = (amountMinor: number, key = `key-${randomUUID()}`) =>
-      h.request('admin', 'POST', '/v1/refunds', { paymentId: p.id, amountMinor, reason: 'goodwill' }, { 'idempotency-key': key });
+      h.request(
+        'admin',
+        'POST',
+        '/v1/refunds',
+        { paymentId: p.id, amountMinor, reason: 'goodwill' },
+        { 'idempotency-key': key },
+      );
 
     const r1 = await refund(4000);
     expect(r1.statusCode).toBe(201);
-    expect(r1.json()).toMatchObject({ status: 'succeeded', amountMinor: 4000, compensation: false, paymentId: p.id });
-    expect((await h.request('admin', 'GET', `/v1/payments/${p.id}`)).json()).toMatchObject({ status: 'partially_refunded', refundedAmountMinor: 4000 });
+    expect(r1.json()).toMatchObject({
+      status: 'succeeded',
+      amountMinor: 4000,
+      compensation: false,
+      paymentId: p.id,
+    });
+    expect((await h.request('admin', 'GET', `/v1/payments/${p.id}`)).json()).toMatchObject({
+      status: 'partially_refunded',
+      refundedAmountMinor: 4000,
+    });
 
     const tooMuch = await refund(6001);
     expect(tooMuch.statusCode).toBe(409);
 
     const r2 = await refund(6000);
     expect(r2.statusCode).toBe(201);
-    expect((await h.request('admin', 'GET', `/v1/payments/${p.id}`)).json()).toMatchObject({ status: 'refunded', refundedAmountMinor: 10000 });
+    expect((await h.request('admin', 'GET', `/v1/payments/${p.id}`)).json()).toMatchObject({
+      status: 'refunded',
+      refundedAmountMinor: 10000,
+    });
     expect((await refund(1)).statusCode).toBe(409);
 
     const events = await h.flush();
-    const done = events.filter((e) => e.eventType === 'RefundCompleted' && (e.payload as { paymentId: string }).paymentId === p.id);
+    const done = events.filter(
+      (e) => e.eventType === 'RefundCompleted' && (e.payload as { paymentId: string }).paymentId === p.id,
+    );
     expect(done).toHaveLength(2);
     expect(done[0]!.payload).toMatchObject({ compensation: false, policyId: inv.policyId });
 
@@ -199,7 +264,9 @@ describe('refunds', () => {
     const failed = (await h.pay('dave', inv.id, 'tok_card_declined')).json();
     const ok = (await h.pay('dave', inv.id)).json();
     const body = { paymentId: ok.id, amountMinor: 100, reason: 'x' };
-    expect((await h.request('admin', 'POST', '/v1/refunds', body)).json().code).toBe('IDEMPOTENCY_KEY_REQUIRED');
+    expect((await h.request('admin', 'POST', '/v1/refunds', body)).json().code).toBe(
+      'IDEMPOTENCY_KEY_REQUIRED',
+    );
     const key = { 'idempotency-key': `key-${randomUUID()}` };
     const before = h.provider.calls.refund;
     const a = await h.request('admin', 'POST', '/v1/refunds', body, key);
@@ -207,13 +274,33 @@ describe('refunds', () => {
     expect(b.headers['idempotent-replayed']).toBe('true');
     expect(b.json()).toEqual(a.json());
     expect(h.provider.calls.refund - before).toBe(1);
-    expect((await h.request('admin', 'POST', '/v1/refunds', { ...body, amountMinor: 200 }, key)).statusCode).toBe(422);
-    const onFailed = await h.request('admin', 'POST', '/v1/refunds', { ...body, paymentId: failed.id }, { 'idempotency-key': `key-${randomUUID()}` });
+    expect(
+      (await h.request('admin', 'POST', '/v1/refunds', { ...body, amountMinor: 200 }, key)).statusCode,
+    ).toBe(422);
+    const onFailed = await h.request(
+      'admin',
+      'POST',
+      '/v1/refunds',
+      { ...body, paymentId: failed.id },
+      { 'idempotency-key': `key-${randomUUID()}` },
+    );
     expect(onFailed.statusCode).toBe(409);
     expect(onFailed.json().code).toBe('INVALID_STATE_TRANSITION');
-    const missing = await h.request('admin', 'POST', '/v1/refunds', { ...body, paymentId: randomUUID() }, { 'idempotency-key': `key-${randomUUID()}` });
+    const missing = await h.request(
+      'admin',
+      'POST',
+      '/v1/refunds',
+      { ...body, paymentId: randomUUID() },
+      { 'idempotency-key': `key-${randomUUID()}` },
+    );
     expect(missing.statusCode).toBe(404);
-    const invalid = await h.request('admin', 'POST', '/v1/refunds', { ...body, amountMinor: -5 }, { 'idempotency-key': `key-${randomUUID()}` });
+    const invalid = await h.request(
+      'admin',
+      'POST',
+      '/v1/refunds',
+      { ...body, amountMinor: -5 },
+      { 'idempotency-key': `key-${randomUUID()}` },
+    );
     expect(invalid.statusCode).toBe(400);
   });
 

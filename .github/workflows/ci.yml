@@ -1,0 +1,156 @@
+# CI for every pull request and every push to main. Job names carry the stage numbers from docs/ci-cd.md.
+# Actions are pinned to exact release tags; Renovate (helpers:pinGitHubActionDigests) rewrites them to commit SHAs.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Least privilege: read-only token everywhere; only the CodeQL job may write security results.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Stages 1-5: install, lint, typecheck, tests, contracts (one runner, one npm ci).
+  checks:
+    name: 1-5 install, lint, typecheck, tests, contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5.0.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v5.0.0
+        with: { node-version: '22', cache: npm }
+      - name: 1 install (lockfile must be complete and unchanged)
+        run: |
+          npm ci --no-audit --no-fund
+          git diff --exit-code package-lock.json
+          npm ls --all > /dev/null
+      - name: 2 format + lint + service boundaries
+        run: |
+          npm run format:check
+          npm run lint
+          node scripts/check-boundaries.mjs
+      - name: 3 typecheck
+        run: npm run typecheck
+      - name: 4 unit + contract tests
+        run: |
+          npm run test:unit
+          npm run test:contract
+      - name: 5 integration tests (PGlite, no containers needed)
+        run: npm run test:integration
+      - name: 7 OpenAPI + event contract validation
+        run: node scripts/validate-contracts.mjs
+      - name: acceptance-criteria traceability (fails if an AC has no test)
+        run: node scripts/trace-acs.mjs --strict
+
+  # Stage 6 + 9 (images): build every image and block fixable HIGH/CRITICAL vulnerabilities.
+  images:
+    name: 6 image ${{ matrix.name }} + Trivy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        name:
+          [
+            identity-access,
+            customer-product,
+            quote-policy,
+            claims,
+            payments-billing,
+            notification-document,
+            gateway,
+            frontend,
+          ]
+    steps:
+      - uses: actions/checkout@v5.0.0
+        with: { persist-credentials: false }
+      - name: build
+        run: |
+          case "${{ matrix.name }}" in
+            frontend) docker build -f frontend/Dockerfile -t insurance/frontend:ci . ;;
+            gateway)  docker build -f infrastructure/docker/service.Dockerfile --build-arg WORKSPACE=gateway -t insurance/gateway:ci . ;;
+            *)        docker build -f infrastructure/docker/service.Dockerfile --build-arg WORKSPACE=services/${{ matrix.name }} -t insurance/${{ matrix.name }}:ci . ;;
+          esac
+      - name: Trivy (gate)
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          image-ref: insurance/${{ matrix.name }}:ci
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+          trivyignores: .trivyignore
+
+  # Stage 8: secrets anywhere in the git history.
+  secrets:
+    name: 8 secret scan (gitleaks)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5.0.0
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: docker run --rm -v "$PWD:/repo" -w /repo ghcr.io/gitleaks/gitleaks:v8.28.0 git --config .gitleaks.toml --redact --exit-code 1 .
+
+  # Stage 9 (dependencies): npm audit always; Snyk only when the SNYK_TOKEN secret exists.
+  dependencies:
+    name: 9 dependency scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5.0.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v5.0.0
+        with: { node-version: '22', cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npm audit --audit-level=high --omit=dev
+      - name: Snyk
+        if: env.SNYK_TOKEN != ''
+        run: npx --yes snyk@1 test --all-projects --severity-threshold=high
+      - name: Snyk skipped
+        if: env.SNYK_TOKEN == ''
+        run: echo "::notice::SNYK_TOKEN not set; Snyk skipped (npm audit and Trivy still gate)."
+
+  # Stage 10: static analysis.
+  codeql:
+    name: 10 SAST (CodeQL)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write # upload findings to the Security tab
+    steps:
+      - uses: actions/checkout@v5.0.0
+        with: { persist-credentials: false }
+      - uses: github/codeql-action/init@v3.30.0
+        with: { languages: javascript-typescript, queries: security-extended }
+      - uses: github/codeql-action/analyze@v3.30.0
+
+  # Stages 11-12: throwaway environment in the runner (deploy preview), then smoke + e2e against it.
+  preview:
+    name: 11-12 compose preview + smoke + e2e
+    needs: [checks, images]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5.0.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v5.0.0
+        with: { node-version: '22', cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/gen-dev-env.mjs # random secrets for this run only
+      - run: docker compose up -d --build --wait --wait-timeout 300
+      - run: npm run smoke
+      - run: npm run test:e2e
+        env: { E2E_BASE_URL: 'http://localhost:3000' }
+      - if: failure()
+        run: docker compose logs --no-color --tail=200
+      - if: always()
+        run: docker compose down -v --remove-orphans

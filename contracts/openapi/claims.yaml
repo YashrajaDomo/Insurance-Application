@@ -61,7 +61,17 @@ paths:
           description: 'Allowed: createdAt, incidentDate, claimedAmountMinor, status (prefix `-` for descending). Default `-createdAt`.'
           schema:
             type: string
-            enum: [createdAt, -createdAt, incidentDate, -incidentDate, claimedAmountMinor, -claimedAmountMinor, status, -status]
+            enum:
+              [
+                createdAt,
+                -createdAt,
+                incidentDate,
+                -incidentDate,
+                claimedAmountMinor,
+                -claimedAmountMinor,
+                status,
+                -status,
+              ]
         - name: status
           in: query
           required: false
@@ -280,7 +290,12 @@ paths:
         - { name: actorId, in: query, required: false, schema: { type: string, maxLength: 100 } }
         - { name: action, in: query, required: false, schema: { type: string, maxLength: 100 } }
         - { name: resourceType, in: query, required: false, schema: { type: string, maxLength: 100 } }
-        - { name: outcome, in: query, required: false, schema: { type: string, enum: [success, denied, failure] } }
+        - {
+            name: outcome,
+            in: query,
+            required: false,
+            schema: { type: string, enum: [success, denied, failure] },
+          }
         - { name: from, in: query, required: false, schema: { type: string, format: date-time } }
         - { name: to, in: query, required: false, schema: { type: string, format: date-time } }
       responses:
@@ -603,7 +618,19 @@ components:
     AuditRecord:
       type: object
       additionalProperties: false
-      required: [id, occurredAt, actorId, actorRole, action, resourceType, resourceId, outcome, correlationId, details]
+      required:
+        [
+          id,
+          occurredAt,
+          actorId,
+          actorRole,
+          action,
+          resourceType,
+          resourceId,
+          outcome,
+          correlationId,
+          details,
+        ]
       properties:
         id: { type: string, format: uuid }
         occurredAt: { type: string, format: date-time }

@@ -58,7 +58,8 @@ const status = (want) => (res) => (res.status === want ? undefined : `expected $
 await check('gateway /health/live', `${gatewayUrl}/health/live`, status(200));
 await check('gateway /health/dependencies', `${gatewayUrl}/health/dependencies`, status(200));
 if (env.SMOKE_SKIP_SERVICES !== 'true') {
-  for (const [name, url] of services) await check(`${name} /health/ready`, `${url}/health/ready`, status(200));
+  for (const [name, url] of services)
+    await check(`${name} /health/ready`, `${url}/health/ready`, status(200));
 }
 await check('OIDC discovery', `${gatewayUrl}/.well-known/openid-configuration`, (res, body) => {
   if (res.status !== 200) return `expected 200, got ${res.status}`;

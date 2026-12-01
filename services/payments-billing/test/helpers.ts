@@ -23,7 +23,11 @@ const upstream = (producer: string) => ({
 });
 
 const versions = new Map<string, number>();
-export function identityChanged(user: UserKey, status: 'active' | 'suspended' = 'active', assignedClientIds?: string[]): EventEnvelope {
+export function identityChanged(
+  user: UserKey,
+  status: 'active' | 'suspended' = 'active',
+  assignedClientIds?: string[],
+): EventEnvelope {
   const u = USERS[user];
   const v = (versions.get(u.userId) ?? 0) + 1;
   versions.set(u.userId, v);
@@ -47,7 +51,10 @@ export function identityChanged(user: UserKey, status: 'active' | 'suspended' = 
   ) as EventEnvelope;
 }
 
-export function policyApproved(clientId: string, opts: { policyId?: string; premiumMinor?: number } = {}): EventEnvelope {
+export function policyApproved(
+  clientId: string,
+  opts: { policyId?: string; premiumMinor?: number } = {},
+): EventEnvelope {
   const policyId = opts.policyId ?? randomUUID();
   return makeEvent(
     {
@@ -90,7 +97,10 @@ export function policyCancelled(clientId: string, policyId: string, wasActive: b
   ) as EventEnvelope;
 }
 
-export function claimApproved(clientId: string, opts: { claimId?: string; amountMinor?: number; to?: string } = {}): EventEnvelope {
+export function claimApproved(
+  clientId: string,
+  opts: { claimId?: string; amountMinor?: number; to?: string } = {},
+): EventEnvelope {
   const claimId = opts.claimId ?? randomUUID();
   return makeEvent(
     {
@@ -116,7 +126,11 @@ export function claimApproved(clientId: string, opts: { claimId?: string; amount
 export async function setup() {
   const auth = await createTestAuth();
   const broker = new InMemoryBroker();
-  const { app, runtime } = await buildService({ env: testEnv('payments-billing'), broker, verifier: auth.verifier });
+  const { app, runtime } = await buildService({
+    env: testEnv('payments-billing'),
+    broker,
+    verifier: auth.verifier,
+  });
   const provider = app.paymentProvider as MockPaymentProvider;
 
   const tokens = {} as Record<UserKey, string>;
@@ -144,7 +158,13 @@ export async function setup() {
     identityChanged('sam', 'suspended'),
   );
 
-  const request = (user: UserKey | null, method: 'GET' | 'POST', url: string, body?: unknown, headers: Record<string, string> = {}) =>
+  const request = (
+    user: UserKey | null,
+    method: 'GET' | 'POST',
+    url: string,
+    body?: unknown,
+    headers: Record<string, string> = {},
+  ) =>
     app.inject({
       method,
       url,
@@ -156,12 +176,22 @@ export async function setup() {
   const issueInvoice = async (client: UserKey, premiumMinor = 120000) => {
     const ev = policyApproved(USERS[client].userId, { premiumMinor });
     await publish(ev);
-    const res = await request('admin', 'GET', `/v1/invoices?policyId=${(ev.payload as { policyId: string }).policyId}`);
+    const res = await request(
+      'admin',
+      'GET',
+      `/v1/invoices?policyId=${(ev.payload as { policyId: string }).policyId}`,
+    );
     return res.json().data[0] as { id: string; policyId: string; amountMinor: number; invoiceNumber: string };
   };
 
   const pay = (user: UserKey, invoiceId: string, token = 'tok_visa_success', key = `key-${randomUUID()}`) =>
-    request(user, 'POST', '/v1/payments', { invoiceId, paymentMethodToken: token }, { 'idempotency-key': key });
+    request(
+      user,
+      'POST',
+      '/v1/payments',
+      { invoiceId, paymentMethodToken: token },
+      { 'idempotency-key': key },
+    );
 
   const close = async () => {
     await app.close();

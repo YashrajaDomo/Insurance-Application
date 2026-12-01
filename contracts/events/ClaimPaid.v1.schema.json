@@ -34,13 +34,5 @@
       "format": "uuid"
     }
   },
-  "required": [
-    "claimId",
-    "claimNumber",
-    "clientId",
-    "policyId",
-    "amountMinor",
-    "currency",
-    "paymentId"
-  ]
+  "required": ["claimId", "claimNumber", "clientId", "policyId", "amountMinor", "currency", "paymentId"]
 }

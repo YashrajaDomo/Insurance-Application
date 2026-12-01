@@ -22,10 +22,5 @@
       "format": "uuid"
     }
   },
-  "required": [
-    "quoteId",
-    "policyId",
-    "policyNumber",
-    "clientId"
-  ]
+  "required": ["quoteId", "policyId", "policyNumber", "clientId"]
 }

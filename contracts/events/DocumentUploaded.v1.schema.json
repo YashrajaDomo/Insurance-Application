@@ -4,15 +4,7 @@
   "title": "DocumentUploaded v1 payload",
   "type": "object",
   "additionalProperties": false,
-  "required": [
-    "documentId",
-    "ownerClientId",
-    "kind",
-    "fileName",
-    "contentType",
-    "sizeBytes",
-    "sha256"
-  ],
+  "required": ["documentId", "ownerClientId", "kind", "fileName", "contentType", "sizeBytes", "sha256"],
   "properties": {
     "documentId": {
       "type": "string",
@@ -23,12 +15,7 @@
       "format": "uuid"
     },
     "kind": {
-      "enum": [
-        "policy_document",
-        "claim_evidence",
-        "claim_document",
-        "other"
-      ]
+      "enum": ["policy_document", "claim_evidence", "claim_document", "other"]
     },
     "relatedId": {
       "type": "string",
@@ -39,11 +26,7 @@
       "maxLength": 255
     },
     "contentType": {
-      "enum": [
-        "application/pdf",
-        "image/png",
-        "image/jpeg"
-      ]
+      "enum": ["application/pdf", "image/png", "image/jpeg"]
     },
     "sizeBytes": {
       "type": "integer",

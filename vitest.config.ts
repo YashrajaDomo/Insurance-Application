@@ -7,7 +7,7 @@ import { defineConfig } from 'vitest/config';
 //   *.e2e.test.ts          -> all six services + gateway wired together in-process
 // Test names reference acceptance criteria IDs from docs/requirements.md (e.g. "[AC-CLM-02]").
 const shared = { environment: 'node' as const, testTimeout: 30_000, hookTimeout: 60_000 };
-const exclude = ['**/node_modules/**', '**/dist/**', 'frontend/**'];
+const exclude = ['**/node_modules/**', '**/dist/**'];
 
 export default defineConfig({
   test: {
@@ -15,8 +15,15 @@ export default defineConfig({
       { test: { ...shared, name: 'unit', include: ['**/*.unit.test.ts'], exclude } },
       { test: { ...shared, name: 'contract', include: ['**/*.contract.test.ts'], exclude } },
       { test: { ...shared, name: 'integration', include: ['**/*.integration.test.ts'], exclude } },
-      { test: { ...shared, name: 'e2e', include: ['tests/e2e/**/*.e2e.test.ts'], exclude, fileParallelism: false } },
-
+      {
+        test: {
+          ...shared,
+          name: 'e2e',
+          include: ['tests/e2e/**/*.e2e.test.ts'],
+          exclude,
+          fileParallelism: false,
+        },
+      },
     ],
   },
 });

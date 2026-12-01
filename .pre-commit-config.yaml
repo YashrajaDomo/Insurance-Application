@@ -1,0 +1,20 @@
+# Optional local hooks (no husky). Install once:  pipx install pre-commit && pre-commit install
+# Runs the same secret scan and formatting check as CI, before the commit is created.
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.28.0
+    hooks:
+      - id: gitleaks
+  - repo: local
+    hooks:
+      - id: prettier
+        name: prettier
+        entry: npx prettier --write --ignore-unknown
+        language: system
+        types: [text]
+      - id: boundaries
+        name: service boundaries
+        entry: node scripts/check-boundaries.mjs
+        language: system
+        pass_filenames: false
+        files: ^(services|gateway|frontend)/

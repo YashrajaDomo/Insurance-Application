@@ -1,0 +1,23 @@
+# Every PR needs a review from the owners below (branch protection: "Require review from Code Owners").
+# Replace the @insurance-org/* placeholders with real GitHub teams.
+*                                   @insurance-org/platform
+
+services/identity-access/           @insurance-org/identity @insurance-org/security
+services/customer-product/          @insurance-org/customer
+services/quote-policy/              @insurance-org/policy
+services/claims/                    @insurance-org/claims
+services/payments-billing/          @insurance-org/payments @insurance-org/security
+services/notification-document/     @insurance-org/notifications
+gateway/                            @insurance-org/platform @insurance-org/security
+frontend/                           @insurance-org/frontend
+libs/                               @insurance-org/platform
+
+contracts/                          @insurance-org/architecture
+docs/security-threat-model.md       @insurance-org/security
+
+# Supply chain and production config: security must approve.
+.github/                            @insurance-org/platform @insurance-org/security
+infrastructure/                     @insurance-org/platform
+.gitleaks.toml                      @insurance-org/security
+.trivyignore                        @insurance-org/security
+.snyk                               @insurance-org/security

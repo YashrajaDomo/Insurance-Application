@@ -21,17 +21,8 @@
       "type": "boolean"
     },
     "change": {
-      "enum": [
-        "created",
-        "updated"
-      ]
+      "enum": ["created", "updated"]
     }
   },
-  "required": [
-    "clientId",
-    "email",
-    "fullName",
-    "profileComplete",
-    "change"
-  ]
+  "required": ["clientId", "email", "fullName", "profileComplete", "change"]
 }

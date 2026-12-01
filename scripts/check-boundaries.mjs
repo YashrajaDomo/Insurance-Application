@@ -65,7 +65,8 @@ function checkArea(area, own) {
       }
     }
     if (!own.startsWith('services/')) {
-      if (/postgres(?:ql)?:\/\//.test(text) && area !== 'frontend') violations.push(`${rel(file)} references a database URL`);
+      if (/postgres(?:ql)?:\/\//.test(text) && area !== 'frontend')
+        violations.push(`${rel(file)} references a database URL`);
       continue;
     }
     const me = own.slice('services/'.length);
@@ -101,9 +102,12 @@ if (existsSync(composeFile)) {
       const v = String(value ?? '');
       const dbs = [...v.matchAll(/postgres(?:ql)?:\/\/[^\s/]*\/([a-z_]+)/g)].map((m) => m[1]);
       if (!dbs.length) continue;
-      if (!(name in SERVICES)) violations.push(`docker-compose.yml: ${name}.${key} must not hold a database URL`);
+      if (!(name in SERVICES))
+        violations.push(`docker-compose.yml: ${name}.${key} must not hold a database URL`);
       else if (key !== 'DATABASE_URL' || dbs.some((d) => d !== SERVICES[name])) {
-        violations.push(`docker-compose.yml: ${name}.${key} points at ${dbs.join(', ')} (own db is ${SERVICES[name]})`);
+        violations.push(
+          `docker-compose.yml: ${name}.${key} points at ${dbs.join(', ')} (own db is ${SERVICES[name]})`,
+        );
       }
     }
   }

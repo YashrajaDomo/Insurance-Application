@@ -45,6 +45,8 @@ COPY --from=prod-deps --chown=root:root /app/node_modules node_modules
 COPY --from=build --chown=root:root /app/${WORKSPACE}/dist ${WORKSPACE}/dist
 COPY --chown=root:root ${WORKSPACE}/migration[s] ${WORKSPACE}/migrations
 WORKDIR /app/${WORKSPACE}
+# Writable mount point for local file storage (notification-document STORAGE_DIR); the root FS stays read-only.
+RUN mkdir -p /data && chown node:node /data
 USER node
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=3s --retries=5 CMD wget -qO- http://127.0.0.1:${PORT}/health/live || exit 1

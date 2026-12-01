@@ -1,0 +1,10 @@
+# Snyk policy: time-boxed exceptions only (ticket + owner + expiry + security approval). See docs/ci-cd.md.
+version: v1.25.0
+ignore: {}
+# Example:
+# ignore:
+#   SNYK-JS-EXAMPLE-0000000:
+#     - '*':
+#         reason: 'SEC-123 owner @team approved @security-lead - not reachable'
+#         expires: 2027-01-15T00:00:00.000Z
+patch: {}

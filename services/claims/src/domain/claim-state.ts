@@ -66,8 +66,13 @@ export function utcToday(now: Date = new Date()): string {
  * Incident date must be within [effectiveDate, min(expiryDate, today)]. Dates are ISO
  * `YYYY-MM-DD`, so lexical comparison is chronological.
  */
-export function incidentDateErrors(incidentDate: string, policy: Pick<PolicySnapshot, 'effectiveDate' | 'expiryDate'>, today: string): FieldError[] {
-  if (!policy.effectiveDate || !policy.expiryDate) return [{ path: 'incidentDate', message: 'policy period is unknown' }];
+export function incidentDateErrors(
+  incidentDate: string,
+  policy: Pick<PolicySnapshot, 'effectiveDate' | 'expiryDate'>,
+  today: string,
+): FieldError[] {
+  if (!policy.effectiveDate || !policy.expiryDate)
+    return [{ path: 'incidentDate', message: 'policy period is unknown' }];
   const upper = policy.expiryDate < today ? policy.expiryDate : today;
   if (incidentDate < policy.effectiveDate || incidentDate > upper) {
     return [{ path: 'incidentDate', message: `must be between ${policy.effectiveDate} and ${upper}` }];
@@ -109,7 +114,11 @@ export function validateSubmission(input: {
 }
 
 /** approvedAmount ≤ claimed and ≤ coverage limit (AC-CLM-03). */
-export function approvalErrors(approvedAmountMinor: number, claimedAmountMinor: number, limitMinor: number): FieldError[] {
+export function approvalErrors(
+  approvedAmountMinor: number,
+  claimedAmountMinor: number,
+  limitMinor: number,
+): FieldError[] {
   if (!Number.isInteger(approvedAmountMinor) || approvedAmountMinor <= 0) {
     return [{ path: 'approvedAmountMinor', message: 'must be a positive integer' }];
   }

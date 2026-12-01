@@ -27,7 +27,13 @@ export async function setup() {
   const versions = new Map<string, number>();
 
   /** Publishes an event into the broker (as another service would) and waits for the consumers. */
-  async function publish(eventType: string, aggregateType: string, aggregateId: string, payload: object, version?: number) {
+  async function publish(
+    eventType: string,
+    aggregateType: string,
+    aggregateId: string,
+    payload: object,
+    version?: number,
+  ) {
     const v = version ?? (versions.get(aggregateId) ?? 0) + 1;
     versions.set(aggregateId, Math.max(v, versions.get(aggregateId) ?? 0));
     const event = makeEvent(
@@ -39,7 +45,11 @@ export async function setup() {
     return event;
   }
 
-  async function identity(key: UserKey, status: 'active' | 'suspended' | 'deactivated' = 'active', assignedClientIds?: string[]) {
+  async function identity(
+    key: UserKey,
+    status: 'active' | 'suspended' | 'deactivated' = 'active',
+    assignedClientIds?: string[],
+  ) {
     const u = USERS[key];
     return publish('IdentityChanged', 'user', u.userId, {
       userId: u.userId,
@@ -65,7 +75,13 @@ export async function setup() {
       expiryDate: isoDate(334),
       renewalDate: isoDate(304),
       coverages: [
-        { code: 'COLL', name: 'Collision', limitMinor: 1_000_000, deductibleMinor: 50_000, premiumMinor: 20_000 },
+        {
+          code: 'COLL',
+          name: 'Collision',
+          limitMinor: 1_000_000,
+          deductibleMinor: 50_000,
+          premiumMinor: 20_000,
+        },
         { code: 'THEFT', name: 'Theft', limitMinor: 200_000, deductibleMinor: 10_000, premiumMinor: 5_000 },
       ],
       paymentId: randomUUID(),
@@ -96,7 +112,12 @@ export async function setup() {
     return payload.documentId;
   }
 
-  async function paymentSucceeded(claimId: string, clientId: string, amountMinor: number, kind: 'claim_payout' | 'premium' = 'claim_payout') {
+  async function paymentSucceeded(
+    claimId: string,
+    clientId: string,
+    amountMinor: number,
+    kind: 'claim_payout' | 'premium' = 'claim_payout',
+  ) {
     const paymentId = randomUUID();
     return publish('PaymentSucceeded', 'payment', paymentId, {
       paymentId,
@@ -109,10 +130,25 @@ export async function setup() {
     });
   }
 
-  async function call(method: 'GET' | 'POST' | 'PATCH', url: string, as?: UserKey, body?: unknown, headers: Record<string, string> = {}) {
+  async function call(
+    method: 'GET' | 'POST' | 'PATCH',
+    url: string,
+    as?: UserKey,
+    body?: unknown,
+    headers: Record<string, string> = {},
+  ) {
     const auth_ = as ? { authorization: `Bearer ${await auth.token(USERS[as])}` } : {};
-    const res = await app.inject({ method, url, headers: { ...auth_, ...headers }, ...(body !== undefined ? { payload: body as object } : {}) });
-    return { status: res.statusCode, body: res.body ? (res.json() as Record<string, unknown> & { [k: string]: unknown }) : undefined, headers: res.headers };
+    const res = await app.inject({
+      method,
+      url,
+      headers: { ...auth_, ...headers },
+      ...(body !== undefined ? { payload: body as object } : {}),
+    });
+    return {
+      status: res.statusCode,
+      body: res.body ? (res.json() as Record<string, unknown> & { [k: string]: unknown }) : undefined,
+      headers: res.headers,
+    };
   }
 
   /** Publishes pending outbox events and returns the ones produced by claims so far. */
@@ -150,7 +186,11 @@ export async function setup() {
   }
 
   async function approve(claimId: string, approvedAmountMinor = 250_000) {
-    return call('POST', `/v1/claims/${claimId}/decision`, 'admin', { decision: 'approve', approvedAmountMinor, reason: 'Covered loss' });
+    return call('POST', `/v1/claims/${claimId}/decision`, 'admin', {
+      decision: 'approve',
+      approvedAmountMinor,
+      reason: 'Covered loss',
+    });
   }
 
   return {

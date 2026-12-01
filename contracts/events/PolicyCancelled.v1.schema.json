@@ -18,20 +18,10 @@
       "format": "uuid"
     },
     "previousStatus": {
-      "enum": [
-        "draft",
-        "under_review",
-        "approved",
-        "active"
-      ]
+      "enum": ["draft", "under_review", "approved", "active"]
     },
     "cancellationReason": {
-      "enum": [
-        "UNDERWRITING_REJECTED",
-        "CLIENT_REQUEST",
-        "ADMIN_ACTION",
-        "NON_PAYMENT"
-      ]
+      "enum": ["UNDERWRITING_REJECTED", "CLIENT_REQUEST", "ADMIN_ACTION", "NON_PAYMENT"]
     },
     "wasActive": {
       "type": "boolean"
@@ -41,12 +31,5 @@
       "maxLength": 1000
     }
   },
-  "required": [
-    "policyId",
-    "policyNumber",
-    "clientId",
-    "previousStatus",
-    "cancellationReason",
-    "wasActive"
-  ]
+  "required": ["policyId", "policyNumber", "clientId", "previousStatus", "cancellationReason", "wasActive"]
 }

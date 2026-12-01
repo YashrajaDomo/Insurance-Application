@@ -15,14 +15,17 @@ if (existsSync(out) && !process.argv.includes('--force')) {
   process.exit(1);
 }
 
-// URL-safe so values can be embedded in postgres://, amqp:// and redis:// URLs without escaping.
+// URL-safe so values can be embedded in postgres:// and amqp:// URLs without escaping.
 const token = (bytes = 24) => randomBytes(bytes).toString('base64url');
 const keyId = `dev-${new Date().toISOString().slice(0, 10)}`;
 
 function signingKeys() {
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-  const jwk = { ...privateKey.export({ format: 'jwk' }), kid: `sig-${randomUUID().slice(0, 8)}`, alg: 'RS256', use: 'sig' };
-  return `'${JSON.stringify([jwk])}'`;
+  const entry = {
+    kid: `sig-${randomUUID().slice(0, 8)}`,
+    privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+  };
+  return `'${JSON.stringify([entry])}'`;
 }
 
 const generators = {
@@ -40,4 +43,6 @@ const result = lines.map((line) => {
   return `${m[1]}=${(generators[m[1]] ?? token)()}`;
 });
 writeFileSync(out, result.join('\n'), { mode: 0o600 });
-console.log(`wrote ${path.relative(root, out)} (dev-only secrets). Seed users log in with SEED_PASSWORD from that file.`);
+console.log(
+  `wrote ${path.relative(root, out)} (dev-only secrets). Seed users log in with SEED_PASSWORD from that file.`,
+);

@@ -37,13 +37,5 @@
       "type": "boolean"
     }
   },
-  "required": [
-    "refundId",
-    "paymentId",
-    "clientId",
-    "amountMinor",
-    "currency",
-    "reason",
-    "compensation"
-  ]
+  "required": ["refundId", "paymentId", "clientId", "amountMinor", "currency", "reason", "compensation"]
 }

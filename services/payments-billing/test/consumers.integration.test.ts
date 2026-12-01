@@ -10,22 +10,38 @@ beforeAll(async () => {
 });
 afterAll(() => h.close());
 
-const invoicesFor = async (policyId: string) => (await h.request('admin', 'GET', `/v1/invoices?policyId=${policyId}`)).json().data;
-const payoutsFor = async (claimId: string) => (await h.request('admin', 'GET', `/v1/payments?claimId=${claimId}`)).json().data;
+const invoicesFor = async (policyId: string) =>
+  (await h.request('admin', 'GET', `/v1/invoices?policyId=${policyId}`)).json().data;
+const payoutsFor = async (claimId: string) =>
+  (await h.request('admin', 'GET', `/v1/payments?claimId=${claimId}`)).json().data;
 
 describe('PolicyApproved ⇒ invoice', () => {
   it('[AC-PAY-01] creates one open invoice due in 14 days and emits InvoiceIssued', async () => {
     const ev = policyApproved(USERS.carol.userId, { premiumMinor: 45600 });
     await h.publish(ev);
     const [inv] = await invoicesFor(ev.aggregateId);
-    expect(inv).toMatchObject({ status: 'open', amountMinor: 45600, currency: 'USD', clientId: USERS.carol.userId, version: 1 });
+    expect(inv).toMatchObject({
+      status: 'open',
+      amountMinor: 45600,
+      currency: 'USD',
+      clientId: USERS.carol.userId,
+      version: 1,
+    });
     expect(inv.invoiceNumber).toMatch(/^INV-\d{4}-\d{6}$/);
     const due = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
     expect(inv.dueDate).toBe(due);
     const events = await h.flush();
     const issued = events.find((e) => e.eventType === 'InvoiceIssued' && e.aggregateId === inv.id);
-    expect(issued).toMatchObject({ causationId: ev.eventId, correlationId: ev.correlationId, actor: { id: 'system', role: 'system' } });
-    expect(issued?.payload).toMatchObject({ invoiceNumber: inv.invoiceNumber, dueDate: due, policyId: ev.aggregateId });
+    expect(issued).toMatchObject({
+      causationId: ev.eventId,
+      correlationId: ev.correlationId,
+      actor: { id: 'system', role: 'system' },
+    });
+    expect(issued?.payload).toMatchObject({
+      invoiceNumber: inv.invoiceNumber,
+      dueDate: due,
+      policyId: ev.aggregateId,
+    });
   });
 
   it('[AC-PAY-01][AC-EVT-02] duplicate delivery and re-published PolicyApproved still yield exactly one invoice', async () => {
@@ -40,7 +56,12 @@ describe('PolicyApproved ⇒ invoice', () => {
     await h.publish({ ...ev, eventId: randomUUID() });
     expect(await invoicesFor(ev.aggregateId)).toHaveLength(1);
     const events = await h.flush();
-    expect(events.filter((e) => e.eventType === 'InvoiceIssued' && (e.payload as { policyId: string }).policyId === ev.aggregateId)).toHaveLength(1);
+    expect(
+      events.filter(
+        (e) =>
+          e.eventType === 'InvoiceIssued' && (e.payload as { policyId: string }).policyId === ev.aggregateId,
+      ),
+    ).toHaveLength(1);
   });
 
   it('[AC-PAY-01] PolicyApproved arriving after PolicyCancelled issues no invoice (out-of-order safety)', async () => {
@@ -56,10 +77,22 @@ describe('ClaimStatusChanged(approved) ⇒ payout', () => {
     const ev = claimApproved(USERS.erin.userId, { amountMinor: 75000 });
     await h.publish(ev);
     const [p] = await payoutsFor(ev.aggregateId);
-    expect(p).toMatchObject({ kind: 'claim_payout', status: 'succeeded', amountMinor: 75000, clientId: USERS.erin.userId, idempotencyKey: `claim-payout-${ev.aggregateId}`, createdBy: 'system' });
+    expect(p).toMatchObject({
+      kind: 'claim_payout',
+      status: 'succeeded',
+      amountMinor: 75000,
+      clientId: USERS.erin.userId,
+      idempotencyKey: `claim-payout-${ev.aggregateId}`,
+      createdBy: 'system',
+    });
     const events = await h.flush();
     const s = events.find((e) => e.eventType === 'PaymentSucceeded' && e.aggregateId === p.id);
-    expect(s?.payload).toMatchObject({ kind: 'claim_payout', claimId: ev.aggregateId, clientId: USERS.erin.userId, amountMinor: 75000 });
+    expect(s?.payload).toMatchObject({
+      kind: 'claim_payout',
+      claimId: ev.aggregateId,
+      clientId: USERS.erin.userId,
+      amountMinor: 75000,
+    });
     expect(s?.causationId).toBe(ev.eventId);
   });
 
@@ -76,7 +109,13 @@ describe('ClaimStatusChanged(approved) ⇒ payout', () => {
     expect(await payoutsFor(ev.aggregateId)).toHaveLength(1);
     expect(h.provider.executed.payout - before).toBe(1);
     const events = await h.flush();
-    expect(events.filter((e) => e.eventType === 'PaymentSucceeded' && (e.payload as { claimId?: string }).claimId === ev.aggregateId)).toHaveLength(1);
+    expect(
+      events.filter(
+        (e) =>
+          e.eventType === 'PaymentSucceeded' &&
+          (e.payload as { claimId?: string }).claimId === ev.aggregateId,
+      ),
+    ).toHaveLength(1);
   });
 
   it('[AC-CLM-06] a failed payout is recorded and emits PaymentFailed{kind=claim_payout}', async () => {
@@ -85,7 +124,9 @@ describe('ClaimStatusChanged(approved) ⇒ payout', () => {
     const [p] = await payoutsFor(ev.aggregateId);
     expect(p).toMatchObject({ status: 'failed', failureCode: 'payout_limit_exceeded' });
     const events = await h.flush();
-    expect(events.find((e) => e.eventType === 'PaymentFailed' && e.aggregateId === p.id)?.payload).toMatchObject({
+    expect(
+      events.find((e) => e.eventType === 'PaymentFailed' && e.aggregateId === p.id)?.payload,
+    ).toMatchObject({
       kind: 'claim_payout',
       claimId: ev.aggregateId,
       clientId: USERS.erin.userId,
@@ -106,14 +147,22 @@ describe('PolicyCancelled ⇒ void / compensation', () => {
     await h.publish(policyCancelled(USERS.dave.userId, inv.policyId, false));
     const after = (await h.request('admin', 'GET', `/v1/invoices/${inv.id}`)).json();
     expect(after).toMatchObject({ status: 'void', version: 2 });
-    expect((await h.request('admin', 'GET', `/v1/refunds?policyId=${inv.policyId}`)).json().data).toHaveLength(0);
+    expect(
+      (await h.request('admin', 'GET', `/v1/refunds?policyId=${inv.policyId}`)).json().data,
+    ).toHaveLength(0);
   });
 
   it('[AC-PAY-06] paid but cancelled before activation ⇒ automatic compensation refund + RefundCompleted{compensation:true}', async () => {
     const inv = await h.issueInvoice('dave', 30000);
     const p = (await h.pay('dave', inv.id)).json();
     // admin already refunded part of it
-    await h.request('admin', 'POST', '/v1/refunds', { paymentId: p.id, amountMinor: 5000, reason: 'partial' }, { 'idempotency-key': `key-${randomUUID()}` });
+    await h.request(
+      'admin',
+      'POST',
+      '/v1/refunds',
+      { paymentId: p.id, amountMinor: 5000, reason: 'partial' },
+      { 'idempotency-key': `key-${randomUUID()}` },
+    );
     const cancel = policyCancelled(USERS.dave.userId, inv.policyId, false);
     h.broker.duplicateDelivery = true;
     try {
@@ -123,18 +172,34 @@ describe('PolicyCancelled ⇒ void / compensation', () => {
     }
     await h.publish({ ...cancel, eventId: randomUUID() });
 
-    const refunds = (await h.request('admin', 'GET', `/v1/refunds?paymentId=${p.id}&compensation=true`)).json().data;
+    const refunds = (
+      await h.request('admin', 'GET', `/v1/refunds?paymentId=${p.id}&compensation=true`)
+    ).json().data;
     expect(refunds).toHaveLength(1);
-    expect(refunds[0]).toMatchObject({ amountMinor: 25000, compensation: true, createdBy: 'system', status: 'succeeded' });
-    expect((await h.request('dave', 'GET', `/v1/payments/${p.id}`)).json()).toMatchObject({ status: 'refunded', refundedAmountMinor: 30000 });
+    expect(refunds[0]).toMatchObject({
+      amountMinor: 25000,
+      compensation: true,
+      createdBy: 'system',
+      status: 'succeeded',
+    });
+    expect((await h.request('dave', 'GET', `/v1/payments/${p.id}`)).json()).toMatchObject({
+      status: 'refunded',
+      refundedAmountMinor: 30000,
+    });
     expect((await h.request('admin', 'GET', `/v1/invoices/${inv.id}`)).json().status).toBe('paid');
 
     const events = await h.flush();
-    const done = events.filter((e) => e.eventType === 'RefundCompleted' && (e.payload as { compensation: boolean }).compensation);
+    const done = events.filter(
+      (e) => e.eventType === 'RefundCompleted' && (e.payload as { compensation: boolean }).compensation,
+    );
     const mine = done.filter((e) => (e.payload as { paymentId: string }).paymentId === p.id);
     expect(mine).toHaveLength(1);
     expect(mine[0]).toMatchObject({ actor: { id: 'system', role: 'system' }, causationId: cancel.eventId });
-    expect(mine[0]!.payload).toMatchObject({ amountMinor: 25000, policyId: inv.policyId, clientId: USERS.dave.userId });
+    expect(mine[0]!.payload).toMatchObject({
+      amountMinor: 25000,
+      policyId: inv.policyId,
+      clientId: USERS.dave.userId,
+    });
   });
 
   it('[AC-PAY-06] cancelling an active policy (wasActive=true) never refunds automatically', async () => {

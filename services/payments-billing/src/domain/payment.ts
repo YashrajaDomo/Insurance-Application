@@ -24,13 +24,18 @@ export interface RefundablePayment {
 
 export type RefundCheck =
   | { ok: true; remainingMinor: number }
-  | { ok: false; reason: 'not_premium' | 'not_refundable_status' | 'exceeds_remaining'; remainingMinor: number };
+  | {
+      ok: false;
+      reason: 'not_premium' | 'not_refundable_status' | 'exceeds_remaining';
+      remainingMinor: number;
+    };
 
 /** AC-PAY-06: only succeeded (or partially refunded) premium payments are refundable, and Σ refunds ≤ amount. */
 export function checkRefund(p: RefundablePayment, amountMinor: number): RefundCheck {
   const remainingMinor = p.amountMinor - p.refundedMinor;
   if (p.kind !== 'premium') return { ok: false, reason: 'not_premium', remainingMinor };
-  if (p.status !== 'succeeded' && p.status !== 'partially_refunded') return { ok: false, reason: 'not_refundable_status', remainingMinor };
+  if (p.status !== 'succeeded' && p.status !== 'partially_refunded')
+    return { ok: false, reason: 'not_refundable_status', remainingMinor };
   if (!Number.isInteger(amountMinor) || amountMinor <= 0 || amountMinor > remainingMinor) {
     return { ok: false, reason: 'exceeds_remaining', remainingMinor };
   }
@@ -46,7 +51,11 @@ export function statusAfterRefund(amountMinor: number, refundedMinor: number): P
 /** Compensation applies when a policy is cancelled before activation and its premium was collected. */
 export function needsCompensation(wasActive: boolean, p: RefundablePayment | undefined): boolean {
   if (wasActive || !p) return false;
-  return p.kind === 'premium' && (p.status === 'succeeded' || p.status === 'partially_refunded') && p.refundedMinor < p.amountMinor;
+  return (
+    p.kind === 'premium' &&
+    (p.status === 'succeeded' || p.status === 'partially_refunded') &&
+    p.refundedMinor < p.amountMinor
+  );
 }
 
 /**

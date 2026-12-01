@@ -14,19 +14,10 @@
       "format": "uuid"
     },
     "channel": {
-      "enum": [
-        "email",
-        "in_app"
-      ]
+      "enum": ["email", "in_app"]
     },
     "category": {
-      "enum": [
-        "account",
-        "quote",
-        "policy",
-        "claim",
-        "payment"
-      ]
+      "enum": ["account", "quote", "policy", "claim", "payment"]
     },
     "templateKey": {
       "type": "string",
@@ -37,12 +28,5 @@
       "format": "uuid"
     }
   },
-  "required": [
-    "notificationId",
-    "userId",
-    "channel",
-    "category",
-    "templateKey",
-    "sourceEventId"
-  ]
+  "required": ["notificationId", "userId", "channel", "category", "templateKey", "sourceEventId"]
 }

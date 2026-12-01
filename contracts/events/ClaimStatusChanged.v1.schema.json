@@ -22,22 +22,10 @@
       "format": "uuid"
     },
     "from": {
-      "enum": [
-        "submitted",
-        "under_review",
-        "approved",
-        "rejected",
-        "paid"
-      ]
+      "enum": ["submitted", "under_review", "approved", "rejected", "paid"]
     },
     "to": {
-      "enum": [
-        "submitted",
-        "under_review",
-        "approved",
-        "rejected",
-        "paid"
-      ]
+      "enum": ["submitted", "under_review", "approved", "rejected", "paid"]
     },
     "approvedAmountMinor": {
       "type": "integer",
@@ -56,13 +44,5 @@
       "format": "uuid"
     }
   },
-  "required": [
-    "claimId",
-    "claimNumber",
-    "clientId",
-    "policyId",
-    "from",
-    "to",
-    "currency"
-  ]
+  "required": ["claimId", "claimNumber", "clientId", "policyId", "from", "to", "currency"]
 }

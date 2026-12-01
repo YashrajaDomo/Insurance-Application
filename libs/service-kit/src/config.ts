@@ -9,7 +9,7 @@ export const baseConfigShape = {
   SERVICE_NAME: z.string().min(1),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   HOST: z.string().default('0.0.0.0'),
-  PORT: z.coerce.number().int().positive(),
+  PORT: z.coerce.number().int().min(0).max(65535), // 0 = random port (tests)
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   /** postgres://... in containers/production; `pglite:memory` or `pglite:<dir>` for local/test. */
   DATABASE_URL: z.string().min(1),

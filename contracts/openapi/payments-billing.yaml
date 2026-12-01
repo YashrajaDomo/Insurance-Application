@@ -1,0 +1,474 @@
+openapi: 3.1.0
+info:
+  title: payments-billing
+  version: 1.0.0
+  description: |
+    Invoices, premium payments, claim payouts and refunds (docs/domain-model.md §5).
+    Money is integer minor units. `POST /v1/payments` and `POST /v1/refunds` require an `Idempotency-Key`;
+    a replayed response carries `Idempotent-Replayed: true`. Card data is never accepted (tokens only).
+servers:
+  - url: http://localhost:4005
+security:
+  - bearerAuth: []
+tags:
+  - name: invoices
+  - name: payments
+  - name: refunds
+  - name: audit
+paths:
+  /v1/invoices:
+    get:
+      operationId: listInvoices
+      tags: [invoices]
+      summary: List invoices (client own, agent assigned clients, admin all)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: sort
+          in: query
+          schema: { type: string, enum: [createdAt, -createdAt, dueDate, -dueDate, amountMinor, -amountMinor], default: -createdAt }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/InvoiceStatus' }
+        - name: policyId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: clientId
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Page of invoices
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InvoicePage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/invoices/{id}:
+    get:
+      operationId: getInvoice
+      tags: [invoices]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Invoice
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Invoice' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/payments:
+    post:
+      operationId: createPayment
+      tags: [payments]
+      summary: Pay an own open invoice (client only)
+      description: |
+        The amount is taken from the invoice. A declined charge is still recorded and returned as
+        `201` with `status: failed` and a `failureCode`, so the idempotent response is stable.
+        Mock tokens: `tok_visa_success`, `tok_card_declined`, `tok_insufficient_funds`; anything else ⇒ 400.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePayment' }
+      responses:
+        '201':
+          description: Payment recorded (succeeded or failed). Replays set `Idempotent-Replayed`.
+          headers:
+            Idempotent-Replayed:
+              schema: { type: string, enum: ['true'] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/IdempotencyKeyReused' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    get:
+      operationId: listPayments
+      tags: [payments]
+      summary: Payment history (client own, agent assigned clients, admin all)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: sort
+          in: query
+          schema: { type: string, enum: [createdAt, -createdAt, amountMinor, -amountMinor], default: -createdAt }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/PaymentStatus' }
+        - name: kind
+          in: query
+          schema: { $ref: '#/components/schemas/PaymentKind' }
+        - name: policyId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: invoiceId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: claimId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: clientId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: from
+          in: query
+          description: createdAt >= from
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          description: createdAt < to
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: Page of payments
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/payments/{id}:
+    get:
+      operationId: getPayment
+      tags: [payments]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Payment
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/refunds:
+    post:
+      operationId: createRefund
+      tags: [refunds]
+      summary: Refund (fully or partially) a succeeded premium payment (admin only)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateRefund' }
+      responses:
+        '201':
+          description: Refund recorded. Replays set `Idempotent-Replayed`.
+          headers:
+            Idempotent-Replayed:
+              schema: { type: string, enum: ['true'] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refund' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/IdempotencyKeyReused' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    get:
+      operationId: listRefunds
+      tags: [refunds]
+      summary: List refunds (admin all; clients/agents scoped to accessible clients)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: sort
+          in: query
+          schema: { type: string, enum: [createdAt, -createdAt, amountMinor, -amountMinor], default: -createdAt }
+        - name: paymentId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: clientId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: policyId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: status
+          in: query
+          schema: { type: string, enum: [succeeded, failed] }
+        - name: compensation
+          in: query
+          schema: { type: string, enum: ['true', 'false'] }
+      responses:
+        '200':
+          description: Page of refunds
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RefundPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/audit-logs:
+    get:
+      operationId: listAuditLogs
+      tags: [audit]
+      summary: Audit log (admin only)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: sort
+          in: query
+          schema: { type: string, enum: [occurredAt, -occurredAt, action, -action], default: -occurredAt }
+        - { name: actorId, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: action, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: resourceType, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: outcome, in: query, schema: { type: string, enum: [success, denied, failure] } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+      responses:
+        '200':
+          description: Page of audit records
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: pageSize
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 16-128 chars of [A-Za-z0-9_-]. Scope is (caller, key). Missing ⇒ 400 IDEMPOTENCY_KEY_REQUIRED.
+      schema: { type: string, pattern: '^[A-Za-z0-9_-]{16,128}$' }
+  responses:
+    BadRequest:
+      description: VALIDATION_FAILED or IDEMPOTENCY_KEY_REQUIRED
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthenticated:
+      description: UNAUTHENTICATED
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: FORBIDDEN (role not permitted or account not active)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: NOT_FOUND (also returned for resources of other accounts)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflict:
+      description: INVALID_STATE_TRANSITION, CONFLICT or IDEMPOTENCY_REQUEST_IN_PROGRESS
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    IdempotencyKeyReused:
+      description: IDEMPOTENCY_KEY_REUSED (same key, different body)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unavailable:
+      description: DEPENDENCY_UNAVAILABLE (payment provider error)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    Problem:
+      type: object
+      additionalProperties: false
+      required: [type, title, status, code, detail, correlationId]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        code: { type: string }
+        detail: { type: string }
+        correlationId: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [path, message]
+            properties:
+              path: { type: string }
+              message: { type: string }
+    PageMeta:
+      type: object
+      additionalProperties: false
+      required: [page, pageSize, totalItems, totalPages]
+      properties:
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1 }
+        totalItems: { type: integer, minimum: 0 }
+        totalPages: { type: integer, minimum: 0 }
+    InvoiceStatus:
+      type: string
+      enum: [open, paid, void]
+    PaymentKind:
+      type: string
+      enum: [premium, claim_payout]
+    PaymentStatus:
+      type: string
+      enum: [pending, succeeded, failed, refunded, partially_refunded]
+    Invoice:
+      type: object
+      additionalProperties: false
+      required: [id, invoiceNumber, clientId, policyId, policyNumber, amountMinor, currency, dueDate, status, paidAt, voidedAt, version, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        invoiceNumber: { type: string, pattern: '^INV-[0-9]{4}-[0-9]{6,}$' }
+        clientId: { type: string, format: uuid }
+        policyId: { type: string, format: uuid }
+        policyNumber: { type: [string, 'null'] }
+        amountMinor: { type: integer, minimum: 0 }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        dueDate: { type: string, format: date }
+        status: { $ref: '#/components/schemas/InvoiceStatus' }
+        paidAt: { type: [string, 'null'], format: date-time }
+        voidedAt: { type: [string, 'null'], format: date-time }
+        version: { type: integer, minimum: 1 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    InvoicePage:
+      type: object
+      additionalProperties: false
+      required: [data, page]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Invoice' } }
+        page: { $ref: '#/components/schemas/PageMeta' }
+    CreatePayment:
+      type: object
+      additionalProperties: false
+      required: [invoiceId, paymentMethodToken]
+      properties:
+        invoiceId: { type: string, format: uuid }
+        paymentMethodToken:
+          type: string
+          pattern: '^tok_[A-Za-z0-9_]{1,100}$'
+          description: Tokenised payment method. Card numbers/CVC are never accepted.
+    Payment:
+      type: object
+      additionalProperties: false
+      required:
+        [id, kind, clientId, invoiceId, policyId, claimId, amountMinor, refundedAmountMinor, currency, status, providerRef, failureCode, idempotencyKey, createdBy, version, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: '#/components/schemas/PaymentKind' }
+        clientId: { type: string, format: uuid }
+        invoiceId: { type: [string, 'null'], format: uuid }
+        policyId: { type: [string, 'null'], format: uuid }
+        claimId: { type: [string, 'null'], format: uuid }
+        amountMinor: { type: integer, minimum: 0 }
+        refundedAmountMinor: { type: integer, minimum: 0 }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        status: { $ref: '#/components/schemas/PaymentStatus' }
+        providerRef: { type: [string, 'null'] }
+        failureCode: { type: [string, 'null'], description: 'e.g. card_declined, insufficient_funds, payout_limit_exceeded' }
+        idempotencyKey: { type: string }
+        createdBy: { type: string, description: "User ID of the payer, or 'system' for claim payouts" }
+        version: { type: integer, minimum: 1 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    PaymentPage:
+      type: object
+      additionalProperties: false
+      required: [data, page]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Payment' } }
+        page: { $ref: '#/components/schemas/PageMeta' }
+    CreateRefund:
+      type: object
+      additionalProperties: false
+      required: [paymentId, amountMinor, reason]
+      properties:
+        paymentId: { type: string, format: uuid }
+        amountMinor: { type: integer, minimum: 1 }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    Refund:
+      type: object
+      additionalProperties: false
+      required: [id, paymentId, clientId, policyId, amountMinor, currency, reason, status, compensation, providerRef, failureCode, createdBy, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        paymentId: { type: string, format: uuid }
+        clientId: { type: string, format: uuid }
+        policyId: { type: [string, 'null'], format: uuid }
+        amountMinor: { type: integer, minimum: 1 }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        reason: { type: string }
+        status: { type: string, enum: [succeeded, failed] }
+        compensation: { type: boolean, description: 'true for automatic saga refunds (policy cancelled before activation)' }
+        providerRef: { type: [string, 'null'] }
+        failureCode: { type: [string, 'null'] }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+    RefundPage:
+      type: object
+      additionalProperties: false
+      required: [data, page]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Refund' } }
+        page: { $ref: '#/components/schemas/PageMeta' }
+    AuditRecord:
+      type: object
+      additionalProperties: false
+      required: [id, occurredAt, actorId, actorRole, action, resourceType, resourceId, outcome, correlationId, details]
+      properties:
+        id: { type: string, format: uuid }
+        occurredAt: { type: string, format: date-time }
+        actorId: { type: string }
+        actorRole: { type: string }
+        action: { type: string }
+        resourceType: { type: string }
+        resourceId: { type: [string, 'null'] }
+        outcome: { type: string, enum: [success, denied, failure] }
+        correlationId: { type: string }
+        details: { type: object }
+    AuditPage:
+      type: object
+      additionalProperties: false
+      required: [data, page]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/AuditRecord' } }
+        page: { $ref: '#/components/schemas/PageMeta' }

@@ -1,0 +1,617 @@
+openapi: 3.1.0
+info:
+  title: Claims service API
+  version: 1.0.0
+  description: |
+    Claims lifecycle (docs/domain-model.md §4): submission against an active policy, evidence, notes,
+    assessor assignment, decision and payout (via payments-billing events).
+    Ownership: client -> own claims, agent -> assigned clients' claims, admin -> all.
+    Cross-account access returns 404; role-forbidden operations return 403.
+servers:
+  - url: http://localhost:4004
+security:
+  - bearerAuth: []
+tags:
+  - name: claims
+  - name: audit
+paths:
+  /v1/claims:
+    post:
+      operationId: submitClaim
+      tags: [claims]
+      summary: Submit a claim (client self, agent for an assigned client, admin)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitClaimRequest'
+      responses:
+        '201':
+          description: Claim submitted (status `submitted`); emits ClaimSubmitted.
+          headers:
+            Idempotent-Replayed:
+              schema: { type: string, enum: ['true'] }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimDetail'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/IdempotencyKeyReused' }
+    get:
+      operationId: listClaims
+      tags: [claims]
+      summary: List claims visible to the caller
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: sort
+          in: query
+          required: false
+          description: 'Allowed: createdAt, incidentDate, claimedAmountMinor, status (prefix `-` for descending). Default `-createdAt`.'
+          schema:
+            type: string
+            enum: [createdAt, -createdAt, incidentDate, -incidentDate, claimedAmountMinor, -claimedAmountMinor, status, -status]
+        - name: status
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/ClaimStatus' }
+        - name: policyId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+        - name: clientId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+        - name: assessorId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Page of claims
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, page]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Claim' }
+                  page: { $ref: '#/components/schemas/PageMeta' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/claims/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ClaimId'
+    get:
+      operationId: getClaim
+      tags: [claims]
+      summary: Claim detail incl. evidence, notes and history
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Claim
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClaimDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: updateClaim
+      tags: [claims]
+      summary: Update description / amount / incident date (only while `submitted`)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateClaimRequest' }
+      responses:
+        '200':
+          description: Updated claim
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClaimDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/claims/{id}/evidence:
+    parameters:
+      - $ref: '#/components/parameters/ClaimId'
+    post:
+      operationId: addClaimEvidence
+      tags: [claims]
+      summary: Attach a claim_evidence document of the same client (only while `submitted`)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AddEvidenceRequest' }
+      responses:
+        '201':
+          description: Evidence attached
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Evidence' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/claims/{id}/notes:
+    parameters:
+      - $ref: '#/components/parameters/ClaimId'
+    post:
+      operationId: addClaimNote
+      tags: [claims]
+      summary: Post a status note visible to the client (assigned agent or admin)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AddNoteRequest' }
+      responses:
+        '201':
+          description: Note created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Note' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/claims/{id}/assign:
+    parameters:
+      - $ref: '#/components/parameters/ClaimId'
+    post:
+      operationId: assignClaimAssessor
+      tags: [claims]
+      summary: Assign an assessor (admin user); submitted -> under_review (admin only)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AssignRequest' }
+      responses:
+        '200':
+          description: Claim now under review; emits ClaimStatusChanged
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClaimDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/claims/{id}/decision:
+    parameters:
+      - $ref: '#/components/parameters/ClaimId'
+    post:
+      operationId: decideClaim
+      tags: [claims]
+      summary: Approve or reject a claim under review (admin only)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DecisionRequest' }
+      responses:
+        '200':
+          description: Claim approved or rejected; emits ClaimStatusChanged
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClaimDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/claims/{id}/history:
+    parameters:
+      - $ref: '#/components/parameters/ClaimId'
+    get:
+      operationId: getClaimHistory
+      tags: [claims]
+      summary: Status transitions with actor and timestamp (oldest first)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: History
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/HistoryEntry' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/audit-logs:
+    get:
+      operationId: listAuditLogs
+      tags: [audit]
+      summary: Audit log of this service (admin only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: sort
+          in: query
+          required: false
+          schema: { type: string, enum: [occurredAt, -occurredAt, action, -action] }
+        - { name: actorId, in: query, required: false, schema: { type: string, maxLength: 100 } }
+        - { name: action, in: query, required: false, schema: { type: string, maxLength: 100 } }
+        - { name: resourceType, in: query, required: false, schema: { type: string, maxLength: 100 } }
+        - { name: outcome, in: query, required: false, schema: { type: string, enum: [success, denied, failure] } }
+        - { name: from, in: query, required: false, schema: { type: string, format: date-time } }
+        - { name: to, in: query, required: false, schema: { type: string, format: date-time } }
+      responses:
+        '200':
+          description: Page of audit records
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, page]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/AuditRecord' }
+                  page: { $ref: '#/components/schemas/PageMeta' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    ClaimId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Page:
+      name: page
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 10000, default: 1 }
+    PageSize:
+      name: pageSize
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Optional; same key + same body replays the original response (header `Idempotent-Replayed`), different body => 422.
+      schema: { type: string, pattern: '^[A-Za-z0-9_-]{16,128}$' }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: false
+      description: 'Expected claim version, e.g. `"3"`; mismatch => 409 CONFLICT.'
+      schema: { type: string, maxLength: 20 }
+  responses:
+    BadRequest:
+      description: VALIDATION_FAILED
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthenticated:
+      description: UNAUTHENTICATED
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: FORBIDDEN (role not permitted or account not active)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: NOT_FOUND (also returned for resources of other accounts)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflict:
+      description: CONFLICT / INVALID_STATE_TRANSITION / IDEMPOTENCY_REQUEST_IN_PROGRESS
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    IdempotencyKeyReused:
+      description: IDEMPOTENCY_KEY_REUSED
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    Problem:
+      type: object
+      additionalProperties: false
+      required: [type, title, status, code, detail, correlationId]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        code:
+          type: string
+          enum:
+            - VALIDATION_FAILED
+            - IDEMPOTENCY_KEY_REQUIRED
+            - UNAUTHENTICATED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - INVALID_STATE_TRANSITION
+            - IDEMPOTENCY_REQUEST_IN_PROGRESS
+            - PAYLOAD_TOO_LARGE
+            - UNSUPPORTED_MEDIA_TYPE
+            - IDEMPOTENCY_KEY_REUSED
+            - RATE_LIMITED
+            - INTERNAL
+            - DEPENDENCY_UNAVAILABLE
+        detail: { type: string }
+        correlationId: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [path, message]
+            properties:
+              path: { type: string }
+              message: { type: string }
+    PageMeta:
+      type: object
+      additionalProperties: false
+      required: [page, pageSize, totalItems, totalPages]
+      properties:
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+        totalItems: { type: integer, minimum: 0 }
+        totalPages: { type: integer, minimum: 0 }
+    ClaimStatus:
+      type: string
+      enum: [submitted, under_review, approved, rejected, paid]
+    SubmitClaimRequest:
+      type: object
+      additionalProperties: false
+      required: [policyId, coverageCode, incidentDate, description, claimedAmountMinor]
+      properties:
+        policyId: { type: string, format: uuid }
+        coverageCode: { type: string, minLength: 1, maxLength: 32 }
+        incidentDate: { type: string, format: date }
+        description: { type: string, minLength: 1, maxLength: 5000 }
+        claimedAmountMinor: { type: integer, minimum: 1 }
+    UpdateClaimRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        description: { type: string, minLength: 1, maxLength: 5000 }
+        claimedAmountMinor: { type: integer, minimum: 1 }
+        incidentDate: { type: string, format: date }
+    AddEvidenceRequest:
+      type: object
+      additionalProperties: false
+      required: [documentId]
+      properties:
+        documentId: { type: string, format: uuid }
+    AddNoteRequest:
+      type: object
+      additionalProperties: false
+      required: [message]
+      properties:
+        message: { type: string, minLength: 1, maxLength: 2000 }
+    AssignRequest:
+      type: object
+      additionalProperties: false
+      required: [assessorId]
+      properties:
+        assessorId: { type: string, format: uuid, description: Must be an active admin user. }
+    DecisionRequest:
+      type: object
+      additionalProperties: false
+      required: [decision, reason]
+      properties:
+        decision: { type: string, enum: [approve, reject] }
+        approvedAmountMinor:
+          type: integer
+          minimum: 1
+          description: Required for `approve` (<= claimed amount and <= coverage limit); not allowed for `reject`.
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+    Claim:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - claimNumber
+        - clientId
+        - policyId
+        - policyNumber
+        - coverageCode
+        - coverageLimitMinor
+        - incidentDate
+        - description
+        - claimedAmountMinor
+        - currency
+        - status
+        - assessorId
+        - approvedAmountMinor
+        - decisionReason
+        - paymentId
+        - createdBy
+        - createdAt
+        - updatedAt
+        - version
+      properties:
+        id: { type: string, format: uuid }
+        claimNumber: { type: string, pattern: '^CLM-\d{4}-\d{6}$' }
+        clientId: { type: string, format: uuid }
+        policyId: { type: string, format: uuid }
+        policyNumber: { type: string }
+        coverageCode: { type: string }
+        coverageLimitMinor: { type: integer, minimum: 0 }
+        incidentDate: { type: string, format: date }
+        description: { type: string }
+        claimedAmountMinor: { type: integer, minimum: 1 }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        status: { $ref: '#/components/schemas/ClaimStatus' }
+        assessorId: { type: [string, 'null'], format: uuid }
+        approvedAmountMinor: { type: [integer, 'null'], minimum: 0 }
+        decisionReason: { type: [string, 'null'] }
+        paymentId: { type: [string, 'null'], format: uuid }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        version: { type: integer, minimum: 1 }
+    ClaimDetail:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - claimNumber
+        - clientId
+        - policyId
+        - policyNumber
+        - coverageCode
+        - coverageLimitMinor
+        - incidentDate
+        - description
+        - claimedAmountMinor
+        - currency
+        - status
+        - assessorId
+        - approvedAmountMinor
+        - decisionReason
+        - paymentId
+        - createdBy
+        - createdAt
+        - updatedAt
+        - version
+        - evidence
+        - notes
+        - history
+      properties:
+        id: { type: string, format: uuid }
+        claimNumber: { type: string, pattern: '^CLM-\d{4}-\d{6}$' }
+        clientId: { type: string, format: uuid }
+        policyId: { type: string, format: uuid }
+        policyNumber: { type: string }
+        coverageCode: { type: string }
+        coverageLimitMinor: { type: integer, minimum: 0 }
+        incidentDate: { type: string, format: date }
+        description: { type: string }
+        claimedAmountMinor: { type: integer, minimum: 1 }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        status: { $ref: '#/components/schemas/ClaimStatus' }
+        assessorId: { type: [string, 'null'], format: uuid }
+        approvedAmountMinor: { type: [integer, 'null'], minimum: 0 }
+        decisionReason: { type: [string, 'null'] }
+        paymentId: { type: [string, 'null'], format: uuid }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        version: { type: integer, minimum: 1 }
+        evidence:
+          type: array
+          items: { $ref: '#/components/schemas/Evidence' }
+        notes:
+          type: array
+          items: { $ref: '#/components/schemas/Note' }
+        history:
+          type: array
+          items: { $ref: '#/components/schemas/HistoryEntry' }
+    Evidence:
+      type: object
+      additionalProperties: false
+      required: [documentId, fileName, contentType, sizeBytes, addedBy, addedAt]
+      properties:
+        documentId: { type: string, format: uuid }
+        fileName: { type: string }
+        contentType: { type: string, enum: [application/pdf, image/png, image/jpeg] }
+        sizeBytes: { type: integer, minimum: 1 }
+        addedBy: { type: string }
+        addedAt: { type: string, format: date-time }
+    Note:
+      type: object
+      additionalProperties: false
+      required: [id, claimId, authorId, authorRole, message, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        claimId: { type: string, format: uuid }
+        authorId: { type: string }
+        authorRole: { type: string, enum: [agent, admin] }
+        message: { type: string, maxLength: 2000 }
+        createdAt: { type: string, format: date-time }
+    HistoryEntry:
+      type: object
+      additionalProperties: false
+      required: [id, fromStatus, toStatus, actorId, actorRole, reason, occurredAt]
+      properties:
+        id: { type: string, format: uuid }
+        fromStatus:
+          oneOf:
+            - { $ref: '#/components/schemas/ClaimStatus' }
+            - { type: 'null' }
+        toStatus: { $ref: '#/components/schemas/ClaimStatus' }
+        actorId: { type: string }
+        actorRole: { type: string, enum: [client, agent, admin, system] }
+        reason: { type: [string, 'null'] }
+        occurredAt: { type: string, format: date-time }
+    AuditRecord:
+      type: object
+      additionalProperties: false
+      required: [id, occurredAt, actorId, actorRole, action, resourceType, resourceId, outcome, correlationId, details]
+      properties:
+        id: { type: string, format: uuid }
+        occurredAt: { type: string, format: date-time }
+        actorId: { type: string }
+        actorRole: { type: string }
+        action: { type: string }
+        resourceType: { type: string }
+        resourceId: { type: [string, 'null'] }
+        outcome: { type: string, enum: [success, denied, failure] }
+        correlationId: { type: string }
+        details: { type: object }

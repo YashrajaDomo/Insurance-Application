@@ -264,8 +264,9 @@ export async function consumeOnce(
 
 export async function connectEventBus(url: string, service: string, logger: Logger, broker?: InMemoryBroker): Promise<EventBus> {
   if (url === 'memory') {
-    if (!broker) throw new Error('memory event bus requires a shared InMemoryBroker');
-    return broker.bus();
+    // No shared broker = a single service running alone: events stay inside this process.
+    if (!broker) logger.warn('EVENT_BUS_URL=memory without a shared broker: events will not leave this process');
+    return (broker ?? new InMemoryBroker(undefined, logger)).bus();
   }
   const { RabbitMqEventBus } = await import('./rabbitmq.js');
   return RabbitMqEventBus.connect(url, service, logger);

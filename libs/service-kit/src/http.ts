@@ -43,7 +43,6 @@ export async function createHttpService(deps: ServiceDeps): Promise<FastifyInsta
     loggerInstance: deps.logger as unknown as FastifyBaseLogger,
     bodyLimit: deps.bodyLimit ?? 1024 * 1024,
     genReqId: () => randomUUID(),
-    disableRequestLogging: false,
     trustProxy: true,
     ajv: { customOptions: { removeAdditional: false } },
   });

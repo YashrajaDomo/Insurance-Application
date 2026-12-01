@@ -20,6 +20,8 @@ await build({
       name: 'externalize-third-party',
       setup(b) {
         b.onResolve({ filter: /^[^./]/ }, (args) => {
+          // Keep the entry file and absolute paths (e.g. C:\... on Windows) in the bundle.
+          if (args.kind === 'entry-point' || path.isAbsolute(args.path)) return undefined;
           if (args.path.startsWith('@insurance/') || args.path.startsWith('node:')) return undefined;
           return { path: args.path, external: true };
         });

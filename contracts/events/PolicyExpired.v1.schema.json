@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "PolicyExpired.v1.schema.json",
+  "title": "PolicyExpired v1 payload",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "policyId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "policyNumber": {
+      "type": "string",
+      "maxLength": 32
+    },
+    "clientId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "expiryDate": {
+      "type": "string",
+      "format": "date"
+    }
+  },
+  "required": [
+    "policyId",
+    "policyNumber",
+    "clientId",
+    "expiryDate"
+  ]
+}

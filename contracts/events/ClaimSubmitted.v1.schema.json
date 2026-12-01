@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ClaimSubmitted.v1.schema.json",
+  "title": "ClaimSubmitted v1 payload",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "claimId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "claimNumber": {
+      "type": "string",
+      "maxLength": 32
+    },
+    "clientId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "policyId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "policyNumber": {
+      "type": "string",
+      "maxLength": 32
+    },
+    "coverageCode": {
+      "type": "string",
+      "maxLength": 32
+    },
+    "incidentDate": {
+      "type": "string",
+      "format": "date"
+    },
+    "claimedAmountMinor": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    }
+  },
+  "required": [
+    "claimId",
+    "claimNumber",
+    "clientId",
+    "policyId",
+    "policyNumber",
+    "coverageCode",
+    "incidentDate",
+    "claimedAmountMinor",
+    "currency"
+  ]
+}

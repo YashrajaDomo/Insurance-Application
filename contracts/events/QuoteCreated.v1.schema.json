@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "QuoteCreated.v1.schema.json",
+  "title": "QuoteCreated v1 payload",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "quoteId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "clientId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productName": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "totalPremiumMinor": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    },
+    "validUntil": {
+      "type": "string",
+      "format": "date"
+    },
+    "pricingVersion": {
+      "type": "integer"
+    },
+    "engineVersion": {
+      "type": "string",
+      "maxLength": 10
+    },
+    "createdBy": {
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": [
+    "quoteId",
+    "clientId",
+    "productId",
+    "productName",
+    "totalPremiumMinor",
+    "currency",
+    "validUntil",
+    "pricingVersion",
+    "engineVersion",
+    "createdBy"
+  ]
+}

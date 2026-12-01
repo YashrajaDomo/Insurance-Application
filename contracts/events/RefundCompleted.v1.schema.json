@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "RefundCompleted.v1.schema.json",
+  "title": "RefundCompleted v1 payload",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "refundId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "paymentId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "clientId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "policyId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "amountMinor": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    },
+    "reason": {
+      "type": "string",
+      "maxLength": 500
+    },
+    "compensation": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "refundId",
+    "paymentId",
+    "clientId",
+    "amountMinor",
+    "currency",
+    "reason",
+    "compensation"
+  ]
+}

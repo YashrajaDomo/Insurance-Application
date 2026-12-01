@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "CustomerUpdated.v1.schema.json",
+  "title": "CustomerUpdated v1 payload",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "clientId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "email": {
+      "type": "string",
+      "format": "email"
+    },
+    "fullName": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "profileComplete": {
+      "type": "boolean"
+    },
+    "change": {
+      "enum": [
+        "created",
+        "updated"
+      ]
+    }
+  },
+  "required": [
+    "clientId",
+    "email",
+    "fullName",
+    "profileComplete",
+    "change"
+  ]
+}

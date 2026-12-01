@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "QuoteConverted.v1.schema.json",
+  "title": "QuoteConverted v1 payload",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "quoteId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "policyId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "policyNumber": {
+      "type": "string",
+      "maxLength": 32
+    },
+    "clientId": {
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": [
+    "quoteId",
+    "policyId",
+    "policyNumber",
+    "clientId"
+  ]
+}

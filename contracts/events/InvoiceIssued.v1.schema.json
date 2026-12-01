@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "InvoiceIssued.v1.schema.json",
+  "title": "InvoiceIssued v1 payload",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "invoiceId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "invoiceNumber": {
+      "type": "string",
+      "maxLength": 32
+    },
+    "clientId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "policyId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "amountMinor": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    },
+    "dueDate": {
+      "type": "string",
+      "format": "date"
+    }
+  },
+  "required": [
+    "invoiceId",
+    "invoiceNumber",
+    "clientId",
+    "policyId",
+    "amountMinor",
+    "currency",
+    "dueDate"
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "PolicyApproved.v1.schema.json",
+  "title": "PolicyApproved v1 payload",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "policyId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "policyNumber": {
+      "type": "string",
+      "maxLength": 32
+    },
+    "clientId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "productName": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "premiumMinor": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    },
+    "approvedBy": {
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": [
+    "policyId",
+    "policyNumber",
+    "clientId",
+    "productId",
+    "productName",
+    "premiumMinor",
+    "currency",
+    "approvedBy"
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "IdentityChanged.v1.schema.json",
+  "title": "IdentityChanged v1 payload",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "userId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "role": {
+      "enum": [
+        "client",
+        "agent",
+        "admin"
+      ]
+    },
+    "status": {
+      "enum": [
+        "active",
+        "suspended",
+        "deactivated"
+      ]
+    },
+    "email": {
+      "type": "string",
+      "format": "email"
+    },
+    "displayName": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "change": {
+      "enum": [
+        "created",
+        "updated",
+        "status_changed",
+        "role_changed",
+        "assignment_changed"
+      ]
+    },
+    "assignedClientIds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uuid"
+      }
+    }
+  },
+  "required": [
+    "userId",
+    "role",
+    "status",
+    "email",
+    "displayName",
+    "change"
+  ]
+}

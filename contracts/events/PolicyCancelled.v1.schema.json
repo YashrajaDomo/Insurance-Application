@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "PolicyCancelled.v1.schema.json",
+  "title": "PolicyCancelled v1 payload",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "policyId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "policyNumber": {
+      "type": "string",
+      "maxLength": 32
+    },
+    "clientId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "previousStatus": {
+      "enum": [
+        "draft",
+        "under_review",
+        "approved",
+        "active"
+      ]
+    },
+    "cancellationReason": {
+      "enum": [
+        "UNDERWRITING_REJECTED",
+        "CLIENT_REQUEST",
+        "ADMIN_ACTION",
+        "NON_PAYMENT"
+      ]
+    },
+    "wasActive": {
+      "type": "boolean"
+    },
+    "note": {
+      "type": "string",
+      "maxLength": 1000
+    }
+  },
+  "required": [
+    "policyId",
+    "policyNumber",
+    "clientId",
+    "previousStatus",
+    "cancellationReason",
+    "wasActive"
+  ]
+}

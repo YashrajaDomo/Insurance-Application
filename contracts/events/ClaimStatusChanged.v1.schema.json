@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ClaimStatusChanged.v1.schema.json",
+  "title": "ClaimStatusChanged v1 payload",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "claimId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "claimNumber": {
+      "type": "string",
+      "maxLength": 32
+    },
+    "clientId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "policyId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "from": {
+      "enum": [
+        "submitted",
+        "under_review",
+        "approved",
+        "rejected",
+        "paid"
+      ]
+    },
+    "to": {
+      "enum": [
+        "submitted",
+        "under_review",
+        "approved",
+        "rejected",
+        "paid"
+      ]
+    },
+    "approvedAmountMinor": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    },
+    "reason": {
+      "type": "string",
+      "maxLength": 1000
+    },
+    "assessorId": {
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": [
+    "claimId",
+    "claimNumber",
+    "clientId",
+    "policyId",
+    "from",
+    "to",
+    "currency"
+  ]
+}

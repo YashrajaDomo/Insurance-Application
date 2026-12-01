@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "PaymentSucceeded.v1.schema.json",
+  "title": "PaymentSucceeded v1 payload",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "paymentId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "kind": {
+      "enum": [
+        "premium",
+        "claim_payout"
+      ]
+    },
+    "clientId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "amountMinor": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    },
+    "invoiceId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "policyId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "claimId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "providerRef": {
+      "type": "string",
+      "maxLength": 100
+    }
+  },
+  "required": [
+    "paymentId",
+    "kind",
+    "clientId",
+    "amountMinor",
+    "currency",
+    "providerRef"
+  ]
+}

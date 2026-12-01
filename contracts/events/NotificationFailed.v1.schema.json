@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "NotificationFailed.v1.schema.json",
+  "title": "NotificationFailed v1 payload",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "notificationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "userId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "channel": {
+      "enum": [
+        "email",
+        "in_app"
+      ]
+    },
+    "category": {
+      "enum": [
+        "account",
+        "quote",
+        "policy",
+        "claim",
+        "payment"
+      ]
+    },
+    "templateKey": {
+      "type": "string",
+      "maxLength": 100
+    },
+    "sourceEventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "error": {
+      "type": "string",
+      "maxLength": 500
+    }
+  },
+  "required": [
+    "notificationId",
+    "userId",
+    "channel",
+    "category",
+    "templateKey",
+    "sourceEventId",
+    "error"
+  ]
+}

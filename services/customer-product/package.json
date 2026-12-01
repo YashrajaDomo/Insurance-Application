@@ -1,0 +1,20 @@
+{
+  "name": "@insurance/customer-product",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node dist/main.js",
+    "dev": "tsx watch src/main.ts",
+    "build": "node ../../scripts/build-service.mjs .",
+    "seed": "tsx src/seed.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@insurance/service-kit": "*",
+    "fastify": "^5.6.0",
+    "jose": "^6.1.0",
+    "pino": "^9.9.0",
+    "zod": "^4.1.0"
+  }
+}

@@ -15,6 +15,20 @@ Browser (React)  →  Gateway  →  6 small services  →  each has its own data
                               Event bus (RabbitMQ)
 ```
 
+## Tech stack (deliberately small)
+
+| Need | We use | Nothing else |
+|---|---|---|
+| Language | TypeScript on Node 22 | one language everywhere |
+| Web server | Fastify + Zod (input checks) | |
+| Website | React + Vite | |
+| Database | PostgreSQL (one DB per service); in-process Postgres (PGlite) for tests | |
+| Events | RabbitMQ | |
+| Tests | Vitest | |
+| Run / ship | Docker Compose, GitHub Actions | |
+
+No Redis, no tracing stack, no extra mail server: sessions live in the gateway's memory, email is mocked, and logs carry a correlation ID.
+
 ## The 6 services (one job each)
 
 | Service | Port | Its one job |

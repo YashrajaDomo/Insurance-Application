@@ -12,11 +12,15 @@ export class FieldCipher {
     spec: string,
     private readonly activeKeyId: string,
   ) {
-    for (const part of spec.split(',').map((s) => s.trim()).filter(Boolean)) {
+    for (const part of spec
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)) {
       const idx = part.indexOf(':');
       const id = part.slice(0, idx);
       const key = Buffer.from(part.slice(idx + 1), 'base64');
-      if (!id || key.length !== 32) throw new Error('DATA_ENCRYPTION_KEYS entries must be keyId:base64(32 bytes)');
+      if (!id || key.length !== 32)
+        throw new Error('DATA_ENCRYPTION_KEYS entries must be keyId:base64(32 bytes)');
       this.keys.set(id, key);
     }
     if (!this.keys.has(activeKeyId)) throw new Error('DATA_ENCRYPTION_ACTIVE_KEY not present in key ring');
@@ -26,12 +30,19 @@ export class FieldCipher {
     const iv = randomBytes(12);
     const cipher = createCipheriv('aes-256-gcm', this.keys.get(this.activeKeyId)!, iv);
     const data = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
-    return ['enc', this.activeKeyId, iv.toString('base64'), cipher.getAuthTag().toString('base64'), data.toString('base64')].join(':');
+    return [
+      'enc',
+      this.activeKeyId,
+      iv.toString('base64'),
+      cipher.getAuthTag().toString('base64'),
+      data.toString('base64'),
+    ].join(':');
   }
 
   decrypt(value: string): string {
     const [prefix, keyId, iv, tag, data] = value.split(':');
-    if (prefix !== 'enc' || !keyId || !iv || !tag || data === undefined) throw new Error('Not an encrypted value');
+    if (prefix !== 'enc' || !keyId || !iv || !tag || data === undefined)
+      throw new Error('Not an encrypted value');
     const key = this.keys.get(keyId);
     if (!key) throw new Error(`Unknown encryption key ${keyId}`);
     const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64'));

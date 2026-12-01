@@ -92,7 +92,12 @@ export interface RetryPolicy {
   maxDelayMs: number;
 }
 
-export const DEFAULT_RETRY: RetryPolicy = { maxAttempts: 6, baseDelayMs: 1000, factor: 4, maxDelayMs: 5 * 60_000 };
+export const DEFAULT_RETRY: RetryPolicy = {
+  maxAttempts: 6,
+  baseDelayMs: 1000,
+  factor: 4,
+  maxDelayMs: 5 * 60_000,
+};
 
 export function backoffDelay(policy: RetryPolicy, retry: number): number {
   return Math.min(policy.maxDelayMs, policy.baseDelayMs * policy.factor ** (retry - 1));
@@ -159,7 +164,13 @@ export class InMemoryBroker {
       const message = err instanceof Error ? err.message : String(err);
       if (attempt >= this.retry.maxAttempts) {
         this.logger?.error({ queue: sub.queue, eventId: env.eventId, err: message }, 'event dead-lettered');
-        this.deadLetters.push({ queue: sub.queue, event: env, error: message, attempts: attempt, failedAt: new Date().toISOString() });
+        this.deadLetters.push({
+          queue: sub.queue,
+          event: env,
+          error: message,
+          attempts: attempt,
+          failedAt: new Date().toISOString(),
+        });
         return;
       }
       await new Promise((r) => setTimeout(r, backoffDelay(this.retry, attempt)));
@@ -216,10 +227,14 @@ export class OutboxRelay {
              ORDER BY created_at, id LIMIT 50 FOR UPDATE SKIP LOCKED`,
           );
           for (const row of rows) {
-            const env = typeof row.envelope === 'string' ? (JSON.parse(row.envelope) as EventEnvelope) : row.envelope;
+            const env =
+              typeof row.envelope === 'string' ? (JSON.parse(row.envelope) as EventEnvelope) : row.envelope;
             try {
               await this.bus.publish(env);
-              await tx.query('UPDATE outbox SET published_at = now(), attempts = attempts + 1 WHERE id = $1', [row.id]);
+              await tx.query(
+                'UPDATE outbox SET published_at = now(), attempts = attempts + 1 WHERE id = $1',
+                [row.id],
+              );
             } catch (err) {
               await tx.query('UPDATE outbox SET attempts = attempts + 1, last_error = $2 WHERE id = $1', [
                 row.id,
@@ -262,10 +277,16 @@ export async function consumeOnce(
   });
 }
 
-export async function connectEventBus(url: string, service: string, logger: Logger, broker?: InMemoryBroker): Promise<EventBus> {
+export async function connectEventBus(
+  url: string,
+  service: string,
+  logger: Logger,
+  broker?: InMemoryBroker,
+): Promise<EventBus> {
   if (url === 'memory') {
     // No shared broker = a single service running alone: events stay inside this process.
-    if (!broker) logger.warn('EVENT_BUS_URL=memory without a shared broker: events will not leave this process');
+    if (!broker)
+      logger.warn('EVENT_BUS_URL=memory without a shared broker: events will not leave this process');
     return (broker ?? new InMemoryBroker(undefined, logger)).bus();
   }
   const { RabbitMqEventBus } = await import('./rabbitmq.js');

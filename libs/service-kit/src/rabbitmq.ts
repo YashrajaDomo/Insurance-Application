@@ -1,6 +1,13 @@
 import amqp, { type Channel, type ChannelModel, type ConfirmChannel, type ConsumeMessage } from 'amqplib';
 import type { Logger } from 'pino';
-import { DEFAULT_RETRY, backoffDelay, type EventBus, type EventEnvelope, type RetryPolicy, type Subscription } from './events.js';
+import {
+  DEFAULT_RETRY,
+  backoffDelay,
+  type EventBus,
+  type EventEnvelope,
+  type RetryPolicy,
+  type Subscription,
+} from './events.js';
 
 export const EXCHANGE = 'insurance.events';
 
@@ -30,7 +37,12 @@ export class RabbitMqEventBus implements EventBus {
     });
   }
 
-  static async connect(url: string, service: string, logger: Logger, retry = DEFAULT_RETRY): Promise<RabbitMqEventBus> {
+  static async connect(
+    url: string,
+    service: string,
+    logger: Logger,
+    retry = DEFAULT_RETRY,
+  ): Promise<RabbitMqEventBus> {
     const conn = await amqp.connect(url);
     const pub = await conn.createConfirmChannel();
     const sub = await conn.createChannel();
@@ -83,7 +95,9 @@ export class RabbitMqEventBus implements EventBus {
         env = JSON.parse(msg.content.toString('utf8')) as EventEnvelope;
       } catch {
         // Poison message: cannot be parsed, retrying will never help.
-        ch.sendToQueue(`${this.service}.dlq`, msg.content, { headers: { 'x-error': 'unparseable', 'x-queue': queue } });
+        ch.sendToQueue(`${this.service}.dlq`, msg.content, {
+          headers: { 'x-error': 'unparseable', 'x-queue': queue },
+        });
         ch.ack(msg);
         return;
       }
@@ -92,11 +106,20 @@ export class RabbitMqEventBus implements EventBus {
         ch.ack(msg);
       } catch (err) {
         const error = err instanceof Error ? err.message : String(err);
-        const target = attempt >= this.retry.maxAttempts ? `${this.service}.dlq` : `${queue}.retry.${attempt}`;
-        this.logger.warn({ eventId: env.eventId, eventType: env.eventType, attempt, target, error }, 'event handling failed');
+        const target =
+          attempt >= this.retry.maxAttempts ? `${this.service}.dlq` : `${queue}.retry.${attempt}`;
+        this.logger.warn(
+          { eventId: env.eventId, eventType: env.eventType, attempt, target, error },
+          'event handling failed',
+        );
         ch.sendToQueue(target, msg.content, {
           ...msg.properties,
-          headers: { ...msg.properties.headers, 'x-attempt': attempt + 1, 'x-error': error.slice(0, 500), 'x-queue': queue },
+          headers: {
+            ...msg.properties.headers,
+            'x-attempt': attempt + 1,
+            'x-error': error.slice(0, 500),
+            'x-queue': queue,
+          },
         });
         ch.ack(msg);
       }

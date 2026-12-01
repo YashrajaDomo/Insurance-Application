@@ -36,7 +36,10 @@ export interface ListSpec {
   query: ListQuery;
 }
 
-export function orderBy(spec: Pick<ListSpec, 'sortable' | 'defaultSort' | 'idColumn'>, sort?: string): string {
+export function orderBy(
+  spec: Pick<ListSpec, 'sortable' | 'defaultSort' | 'idColumn'>,
+  sort?: string,
+): string {
   const s = sort ?? spec.defaultSort;
   const desc = s.startsWith('-');
   const key = desc ? s.slice(1) : s;
@@ -54,7 +57,10 @@ export async function runListQuery<T>(db: Queryable, spec: ListSpec): Promise<Pa
   const whereSql = spec.where.length ? `WHERE ${spec.where.join(' AND ')}` : '';
   const { page, pageSize } = spec.query;
   const params = [...spec.params];
-  const countRows = await db.query<{ n: string | number }>(`SELECT count(*) AS n FROM ${spec.from} ${whereSql}`, params);
+  const countRows = await db.query<{ n: string | number }>(
+    `SELECT count(*) AS n FROM ${spec.from} ${whereSql}`,
+    params,
+  );
   const totalItems = Number(countRows[0]?.n ?? 0);
   params.push(pageSize, (page - 1) * pageSize);
   const data = await db.query<T>(

@@ -47,7 +47,8 @@ class PgDb implements Db {
     try {
       await client.query('BEGIN');
       const tx = withOne({
-        query: async <T>(sql: string, params: unknown[] = []) => (await client.query(sql, params)).rows as T[],
+        query: async <T>(sql: string, params: unknown[] = []) =>
+          (await client.query(sql, params)).rows as T[],
       });
       const result = await fn(tx);
       await client.query('COMMIT');
@@ -98,7 +99,11 @@ class PgliteDb implements Db {
   tx<R>(fn: (tx: Tx) => Promise<R>): Promise<R> {
     return this.serial(() =>
       this.pglite.transaction(async (t) =>
-        fn(withOne({ query: async <T>(sql: string, params: unknown[] = []) => (await t.query<T>(sql, params)).rows })),
+        fn(
+          withOne({
+            query: async <T>(sql: string, params: unknown[] = []) => (await t.query<T>(sql, params)).rows,
+          }),
+        ),
       ),
     );
   }
@@ -129,13 +134,14 @@ export async function runMigrations(db: Db, dir: string): Promise<string[]> {
   const files = (await readdir(dir)).filter((f) => /^\d{3}_.+\.sql$/.test(f)).sort();
   const migrations = [
     ...KIT_MIGRATIONS,
-    ...(await Promise.all(files.map(async (f) => ({ name: f, sql: await readFile(path.join(dir, f), 'utf8') })))),
+    ...(await Promise.all(
+      files.map(async (f) => ({ name: f, sql: await readFile(path.join(dir, f), 'utf8') })),
+    )),
   ];
   const applied = new Map(
-    (await db.query<{ name: string; checksum: string }>('SELECT name, checksum FROM schema_migrations')).map((r) => [
-      r.name,
-      r.checksum,
-    ]),
+    (await db.query<{ name: string; checksum: string }>('SELECT name, checksum FROM schema_migrations')).map(
+      (r) => [r.name, r.checksum],
+    ),
   );
   const ran: string[] = [];
   const { createHash } = await import('node:crypto');

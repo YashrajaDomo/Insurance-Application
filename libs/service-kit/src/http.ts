@@ -68,7 +68,9 @@ export async function createHttpService(deps: ServiceDeps): Promise<FastifyInsta
     help: 'Events waiting in the transactional outbox',
     registers: [registry],
     collect: async function () {
-      const row = await deps.db.one<{ n: string }>('SELECT count(*) AS n FROM outbox WHERE published_at IS NULL').catch(() => undefined);
+      const row = await deps.db
+        .one<{ n: string }>('SELECT count(*) AS n FROM outbox WHERE published_at IS NULL')
+        .catch(() => undefined);
       this.set(Number(row?.n ?? 0));
     },
   });
@@ -102,7 +104,8 @@ export async function createHttpService(deps: ServiceDeps): Promise<FastifyInsta
     reply.header('x-correlation-id', cid);
     reply.header('cache-control', 'no-store');
 
-    if (publicPaths.some((p) => req.url === p || req.url.startsWith(`${p}/`) || req.url.startsWith(`${p}?`))) return;
+    if (publicPaths.some((p) => req.url === p || req.url.startsWith(`${p}/`) || req.url.startsWith(`${p}?`)))
+      return;
     const token = bearerToken(req);
     if (!token) {
       authFailures.inc({ reason: 'missing_token' });
@@ -132,11 +135,16 @@ export async function createHttpService(deps: ServiceDeps): Promise<FastifyInsta
     const cid = req.correlationId ?? randomUUID();
     let appErr: AppError;
     if (err instanceof AppError) appErr = err;
-    else if ((err as { validation?: unknown }).validation) appErr = new AppError('VALIDATION_FAILED', (err as Error).message);
-    else if ((err as { statusCode?: number }).statusCode === 413) appErr = new AppError('PAYLOAD_TOO_LARGE', 'Request body too large');
-    else if ((err as { statusCode?: number }).statusCode === 415) appErr = new AppError('UNSUPPORTED_MEDIA_TYPE', 'Unsupported content type');
-    else if ((err as { statusCode?: number }).statusCode === 429) appErr = new AppError('RATE_LIMITED', 'Too many requests');
-    else if ((err as { statusCode?: number }).statusCode === 400) appErr = new AppError('VALIDATION_FAILED', 'Malformed request');
+    else if ((err as { validation?: unknown }).validation)
+      appErr = new AppError('VALIDATION_FAILED', (err as Error).message);
+    else if ((err as { statusCode?: number }).statusCode === 413)
+      appErr = new AppError('PAYLOAD_TOO_LARGE', 'Request body too large');
+    else if ((err as { statusCode?: number }).statusCode === 415)
+      appErr = new AppError('UNSUPPORTED_MEDIA_TYPE', 'Unsupported content type');
+    else if ((err as { statusCode?: number }).statusCode === 429)
+      appErr = new AppError('RATE_LIMITED', 'Too many requests');
+    else if ((err as { statusCode?: number }).statusCode === 400)
+      appErr = new AppError('VALIDATION_FAILED', 'Malformed request');
     else {
       req.log.error({ err }, 'unhandled error');
       appErr = new AppError('INTERNAL', 'An unexpected error occurred');

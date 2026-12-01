@@ -15,7 +15,10 @@ export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url
 export interface TestAuth {
   verifier: TokenVerifier;
   jwks: { keys: JWK[] };
-  token(user: { userId: string; role: Role; email?: string }, opts?: { expiresIn?: string; audience?: string }): Promise<string>;
+  token(
+    user: { userId: string; role: Role; email?: string },
+    opts?: { expiresIn?: string; audience?: string },
+  ): Promise<string>;
 }
 
 /** Local RS256 key pair standing in for identity-access in single-service tests. */
@@ -25,7 +28,11 @@ export async function createTestAuth(): Promise<TestAuth> {
   const jwks = { keys: [jwk] };
   return {
     jwks,
-    verifier: createTokenVerifier({ issuer: TEST_ISSUER, audience: TEST_AUDIENCE, keySet: createLocalJWKSet(jwks) }),
+    verifier: createTokenVerifier({
+      issuer: TEST_ISSUER,
+      audience: TEST_AUDIENCE,
+      keySet: createLocalJWKSet(jwks),
+    }),
     token: (user, opts) =>
       new SignJWT({ role: user.role, token_use: 'access', ...(user.email ? { email: user.email } : {}) })
         .setProtectedHeader({ alg: 'RS256', kid: 'test-key' })
@@ -73,7 +80,11 @@ export async function eventContractErrors(event: EventEnvelope): Promise<string[
       validate(schemaId: string, data: unknown) {
         const v = ajv.getSchema(schemaId);
         if (!v) return [`no contract schema ${schemaId}`];
-        return v(data) ? [] : (v.errors ?? []).map((e: { instancePath: string; message?: string }) => `${e.instancePath} ${e.message}`);
+        return v(data)
+          ? []
+          : (v.errors ?? []).map(
+              (e: { instancePath: string; message?: string }) => `${e.instancePath} ${e.message}`,
+            );
       },
     };
   })();
@@ -85,9 +96,15 @@ export async function eventContractErrors(event: EventEnvelope): Promise<string[
 }
 
 interface OpenApiDoc {
-  paths: Record<string, Record<string, { responses?: Record<string, { content?: Record<string, { schema?: unknown }> }> }>>;
+  paths: Record<
+    string,
+    Record<string, { responses?: Record<string, { content?: Record<string, { schema?: unknown }> }> }>
+  >;
 }
-const openApiCache = new Map<string, Promise<{ doc: OpenApiDoc; ajv: InstanceType<typeof import('ajv/dist/2020.js').Ajv2020> }>>();
+const openApiCache = new Map<
+  string,
+  Promise<{ doc: OpenApiDoc; ajv: InstanceType<typeof import('ajv/dist/2020.js').Ajv2020> }>
+>();
 
 /**
  * Contract check for HTTP responses: validates `body` against the response schema that
@@ -108,7 +125,9 @@ export async function openApiResponseErrors(
         const { parse } = await import('yaml');
         const { Ajv2020 } = await import('ajv/dist/2020.js');
         const formats = await import('ajv-formats');
-        const doc = parse(readFileSync(path.join(REPO_ROOT, 'contracts', 'openapi', `${service}.yaml`), 'utf8')) as OpenApiDoc;
+        const doc = parse(
+          readFileSync(path.join(REPO_ROOT, 'contracts', 'openapi', `${service}.yaml`), 'utf8'),
+        ) as OpenApiDoc;
         const ajv = new Ajv2020({ allErrors: true, strict: false });
         (formats.default as unknown as (a: unknown) => void)(ajv);
         ajv.addKeyword({ keyword: 'example' });
@@ -121,15 +140,25 @@ export async function openApiResponseErrors(
   const { doc, ajv } = await openApiCache.get(service)!;
   const op = doc.paths[pathTemplate]?.[method.toLowerCase()];
   if (!op) return [`operation ${method.toUpperCase()} ${pathTemplate} not declared in ${service}.yaml`];
-  const res = op.responses?.[String(status)] ?? op.responses?.[`${String(status)[0]}XX`] ?? op.responses?.['default'];
+  const res =
+    op.responses?.[String(status)] ?? op.responses?.[`${String(status)[0]}XX`] ?? op.responses?.['default'];
   if (!res) return [`status ${status} not declared for ${method.toUpperCase()} ${pathTemplate}`];
   const content = res.content ?? {};
-  const media = content['application/json'] ?? content['application/problem+json'] ?? Object.values(content)[0];
+  const media =
+    content['application/json'] ?? content['application/problem+json'] ?? Object.values(content)[0];
   if (!media?.schema) return body === undefined || body === '' || body === null ? [] : [];
   const pointer = `openapi#/paths/${pathTemplate.replaceAll('~', '~0').replaceAll('/', '~1')}/${method.toLowerCase()}/responses/${
-    op.responses?.[String(status)] ? status : op.responses?.[`${String(status)[0]}XX`] ? `${String(status)[0]}XX` : 'default'
+    op.responses?.[String(status)]
+      ? status
+      : op.responses?.[`${String(status)[0]}XX`]
+        ? `${String(status)[0]}XX`
+        : 'default'
   }/content/${(content['application/json'] ? 'application/json' : content['application/problem+json'] ? 'application/problem+json' : Object.keys(content)[0]!).replaceAll('/', '~1')}/schema`;
   const validate = ajv.getSchema(pointer);
   if (!validate) return [`cannot compile schema at ${pointer}`];
-  return validate(body) ? [] : (validate.errors ?? []).map((e: { instancePath: string; message?: string }) => `${e.instancePath} ${e.message}`);
+  return validate(body)
+    ? []
+    : (validate.errors ?? []).map(
+        (e: { instancePath: string; message?: string }) => `${e.instancePath} ${e.message}`,
+      );
 }

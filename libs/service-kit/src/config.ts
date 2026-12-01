@@ -24,7 +24,6 @@ export const baseConfigShape = {
   DATA_ENCRYPTION_ACTIVE_KEY: z.string().optional(),
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(600),
   OUTBOX_POLL_MS: z.coerce.number().int().positive().default(500),
-  OTEL_EXPORTER_OTLP_ENDPOINT: z.string().url().optional(),
 };
 
 const baseSchema = z.object(baseConfigShape);

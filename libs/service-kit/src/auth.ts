@@ -116,7 +116,10 @@ export class AccessPolicy {
   }
 
   async isAccountActive(userId: string): Promise<boolean> {
-    const row = await this.db.query<{ status: string }>('SELECT status FROM account_status WHERE user_id = $1', [userId]);
+    const row = await this.db.query<{ status: string }>(
+      'SELECT status FROM account_status WHERE user_id = $1',
+      [userId],
+    );
     return !row[0] || row[0].status === 'active';
   }
 }
@@ -151,10 +154,10 @@ export async function projectIdentityChanged(tx: Tx, event: EventEnvelope): Prom
   );
   if (applied.length === 0) return;
   if (p.role !== 'agent' || !p.assignedClientIds) return;
-  await tx.query('UPDATE agent_assignments SET active = false, source_version = $2, updated_at = now() WHERE agent_id = $1', [
-    p.userId,
-    v,
-  ]);
+  await tx.query(
+    'UPDATE agent_assignments SET active = false, source_version = $2, updated_at = now() WHERE agent_id = $1',
+    [p.userId, v],
+  );
   for (const clientId of p.assignedClientIds) {
     await tx.query(
       `INSERT INTO agent_assignments (agent_id, client_id, active, source_version) VALUES ($1, $2, true, $3)

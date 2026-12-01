@@ -10,4 +10,3 @@ export * from './idempotency.js';
 export * from './crypto.js';
 export * from './http.js';
 export * from './runtime.js';
-export { startTracing } from './tracing.js';

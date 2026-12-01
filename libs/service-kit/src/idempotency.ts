@@ -9,7 +9,8 @@ export function idempotencyKey(req: FastifyRequest, required = true): string | u
   const raw = req.headers['idempotency-key'];
   const key = Array.isArray(raw) ? raw[0] : raw;
   if (!key) {
-    if (required) throw new AppError('IDEMPOTENCY_KEY_REQUIRED', 'Idempotency-Key header is required for this operation');
+    if (required)
+      throw new AppError('IDEMPOTENCY_KEY_REQUIRED', 'Idempotency-Key header is required for this operation');
     return undefined;
   }
   if (!KEY_RE.test(key)) {
@@ -60,14 +61,26 @@ export async function withIdempotency<T>(
     if (!(err instanceof RaceLost)) throw err;
     const after = await lookup<T>(db, actorId, key, hash);
     if (after) return after;
-    throw new AppError('IDEMPOTENCY_REQUEST_IN_PROGRESS', 'A request with this Idempotency-Key is still in progress');
+    throw new AppError(
+      'IDEMPOTENCY_REQUEST_IN_PROGRESS',
+      'A request with this Idempotency-Key is still in progress',
+    );
   }
 }
 
 class RaceLost extends Error {}
 
-async function lookup<T>(db: Db, actorId: string, key: string, hash: string): Promise<StoredResponse<T> | undefined> {
-  const row = await db.one<{ request_hash: string; response_status: number | null; response_body: T | string | null }>(
+async function lookup<T>(
+  db: Db,
+  actorId: string,
+  key: string,
+  hash: string,
+): Promise<StoredResponse<T> | undefined> {
+  const row = await db.one<{
+    request_hash: string;
+    response_status: number | null;
+    response_body: T | string | null;
+  }>(
     'SELECT request_hash, response_status, response_body FROM idempotency_keys WHERE actor_id = $1 AND key = $2',
     [actorId, key],
   );
@@ -76,9 +89,13 @@ async function lookup<T>(db: Db, actorId: string, key: string, hash: string): Pr
     throw new AppError('IDEMPOTENCY_KEY_REUSED', 'Idempotency-Key was already used with a different request');
   }
   if (row.response_status == null) {
-    throw new AppError('IDEMPOTENCY_REQUEST_IN_PROGRESS', 'A request with this Idempotency-Key is still in progress');
+    throw new AppError(
+      'IDEMPOTENCY_REQUEST_IN_PROGRESS',
+      'A request with this Idempotency-Key is still in progress',
+    );
   }
-  const body = typeof row.response_body === 'string' ? (JSON.parse(row.response_body) as T) : (row.response_body as T);
+  const body =
+    typeof row.response_body === 'string' ? (JSON.parse(row.response_body) as T) : (row.response_body as T);
   return { status: row.response_status, body, replayed: true };
 }
 

@@ -5,7 +5,6 @@ import { createLogger, type Logger } from './logger.js';
 import { connectDb, runMigrations, type Db } from './db.js';
 import { connectEventBus, OutboxRelay, type EventBus, type InMemoryBroker } from './events.js';
 import { createTokenVerifier, type TokenVerifier } from './auth.js';
-import { startTracing } from './tracing.js';
 
 export interface Runtime<C> {
   config: C;
@@ -47,9 +46,12 @@ export async function bootRuntime<S extends ZodRawShape>(
   return { config, logger, db, bus, verifier, relay };
 }
 
-/** Standalone process entrypoint: tracing, listen, graceful shutdown. */
-export async function runStandalone(name: string, build: () => Promise<{ app: FastifyInstance; runtime: Runtime<BaseConfig> }>) {
-  const stopTracing = await startTracing(name);
+/** Standalone process entrypoint: listen and shut down cleanly. */
+export async function runStandalone(
+  name: string,
+  build: () => Promise<{ app: FastifyInstance; runtime: Runtime<BaseConfig> }>,
+) {
+  void name;
   const { app, runtime } = await build();
   runtime.relay.start();
   await app.listen({ host: runtime.config.HOST, port: runtime.config.PORT });
@@ -59,7 +61,6 @@ export async function runStandalone(name: string, build: () => Promise<{ app: Fa
     await app.close();
     await runtime.bus.close();
     await runtime.db.close();
-    await stopTracing();
     process.exit(0);
   };
   process.once('SIGTERM', () => void shutdown('SIGTERM'));

@@ -60,7 +60,10 @@ export const auditListQuery = listQuerySchema.extend({
   to: z.iso.datetime().optional(),
 });
 
-export async function listAudit(db: Queryable, q: z.infer<typeof auditListQuery>): Promise<Page<AuditRecord>> {
+export async function listAudit(
+  db: Queryable,
+  q: z.infer<typeof auditListQuery>,
+): Promise<Page<AuditRecord>> {
   const where: string[] = [];
   const params: unknown[] = [];
   const add = (sql: string, v: unknown) => {

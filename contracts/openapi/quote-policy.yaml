@@ -1,0 +1,1086 @@
+openapi: 3.1.0
+info:
+  title: quote-policy
+  version: 1.0.0
+  description: |
+    Quotes (premium engine v1), policies and their lifecycle, underwriting rules.
+    Errors are RFC 9457 problem+json. Lists use `page`, `pageSize` (1-100) and an allow-listed `sort`
+    (`field` or `-field`, id is always the tiebreaker). Cross-account resources return 404.
+servers:
+  - url: http://localhost:4003
+security:
+  - bearerAuth: []
+tags:
+  - name: quotes
+  - name: policies
+  - name: underwriting
+  - name: audit
+
+paths:
+  /v1/quotes:
+    post:
+      operationId: createQuote
+      tags: [quotes]
+      summary: Price a quote for an active product
+      description: |
+        Clients quote for themselves (clientId defaults to self). Agents must pass an assigned clientId,
+        admins any clientId. Emits `QuoteCreated`. Optional `Idempotency-Key` replays the first response.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateQuoteRequest' }
+      responses:
+        '201':
+          description: Quote created
+          headers:
+            Idempotent-Replayed:
+              { schema: { type: string, enum: ['true'] }, description: Present when the response is a replay }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Quote' }
+        '400':
+          {
+            description: Validation failed (inputs,
+            coverages,
+            product not active),
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '401':
+          {
+            description: Unauthenticated,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '403':
+          {
+            description: Account not active,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '404':
+          {
+            description: Client not accessible,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '409':
+          {
+            description: Idempotent request still in progress,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '422':
+          {
+            description: Idempotency key reused with a different body,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+    get:
+      operationId: listQuotes
+      tags: [quotes]
+      summary: List accessible quotes
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: sort
+          in: query
+          schema:
+            {
+              type: string,
+              enum: [createdAt, -createdAt, totalPremiumMinor, -totalPremiumMinor, validUntil, -validUntil],
+              default: -createdAt,
+            }
+        - name: status
+          in: query
+          schema: { type: string, enum: [quoted, converted, expired] }
+        - name: productId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: clientId
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Page of quotes
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuotePage' }
+        '400':
+          {
+            description: Validation failed,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '401':
+          {
+            description: Unauthenticated,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '403':
+          {
+            description: Account not active,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+
+  /v1/quotes/compare:
+    get:
+      operationId: compareQuotes
+      tags: [quotes]
+      summary: Compare 2-4 accessible quotes side by side
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: ids
+          in: query
+          required: true
+          description: 2-4 distinct quote ids, comma separated
+          schema: { type: string, example: 'b3c1...,9f2e...' }
+      responses:
+        '200':
+          description: Quotes in the requested order
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuoteComparison' }
+        '400':
+          {
+            description: Validation failed,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '401':
+          {
+            description: Unauthenticated,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '403':
+          {
+            description: Account not active,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '404':
+          {
+            description: At least one quote not found or not accessible,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+
+  /v1/quotes/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      operationId: getQuote
+      tags: [quotes]
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Quote
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Quote' }
+        '400':
+          {
+            description: Invalid id,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '401':
+          {
+            description: Unauthenticated,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '403':
+          {
+            description: Account not active,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '404':
+          {
+            description: Not found or not accessible,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+    patch:
+      operationId: updateQuote
+      tags: [quotes]
+      summary: Change inputs and/or coverages and recalculate (only `quoted`, not expired)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateQuoteRequest' }
+      responses:
+        '200':
+          description: Recalculated quote
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Quote' }
+        '400':
+          {
+            description: Validation failed,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '401':
+          {
+            description: Unauthenticated,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '403':
+          {
+            description: Account not active,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '404':
+          {
+            description: Not found or not accessible,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '409':
+          {
+            description: INVALID_STATE_TRANSITION (converted/expired) or CONFLICT (If-Match),
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+
+  /v1/quotes/{id}/calculation:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      operationId: getQuoteCalculation
+      tags: [quotes]
+      summary: Re-run the premium engine on the stored product snapshot
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Verification result
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuoteCalculation' }
+        '400':
+          {
+            description: Invalid id,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '401':
+          {
+            description: Unauthenticated,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '403':
+          {
+            description: Account not active,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '404':
+          {
+            description: Not found or not accessible,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+
+  /v1/quotes/{id}/convert:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      operationId: convertQuote
+      tags: [quotes]
+      summary: Convert a quote into a draft policy (at most once). Emits `QuoteConverted`.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '201':
+          description: Draft policy created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Policy' }
+        '400':
+          {
+            description: Invalid id,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '401':
+          {
+            description: Unauthenticated,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '403':
+          {
+            description: Account not active,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '404':
+          {
+            description: Not found or not accessible,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '409':
+          {
+            description: Already converted or expired (INVALID_STATE_TRANSITION),
+            or If-Match mismatch,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+
+  /v1/policies:
+    get:
+      operationId: listPolicies
+      tags: [policies]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum:
+              [createdAt, -createdAt, policyNumber, -policyNumber, expiryDate, -expiryDate, status, -status]
+            default: -createdAt
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/PolicyStatus' }
+        - name: clientId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: productId
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Page of policies (underwritingFlags only for admins; no statusHistory)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PolicyPage' }
+        '400':
+          {
+            description: Validation failed,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '401':
+          {
+            description: Unauthenticated,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '403':
+          {
+            description: Account not active,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+
+  /v1/policies/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      operationId: getPolicy
+      tags: [policies]
+      summary: Policy detail incl. status history (underwritingFlags only for admins)
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Policy
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Policy' }
+        '400':
+          {
+            description: Invalid id,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '401':
+          {
+            description: Unauthenticated,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '403':
+          {
+            description: Account not active,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '404':
+          {
+            description: Not found or not accessible,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+
+  /v1/policies/{id}/submit:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      operationId: submitPolicy
+      tags: [policies]
+      summary: draft -> under_review; evaluates underwriting rules. Emits `PolicySubmitted`.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200':
+          description: Submitted policy
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Policy' }
+        '400':
+          {
+            description: Invalid id,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '401':
+          {
+            description: Unauthenticated,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '403':
+          {
+            description: Account not active,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '404':
+          {
+            description: Not found or not accessible,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '409':
+          {
+            description: INVALID_STATE_TRANSITION or If-Match CONFLICT,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+
+  /v1/policies/{id}/decision:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      operationId: decidePolicy
+      tags: [policies]
+      summary: Admin approves (`PolicyApproved`) or rejects (-> cancelled, UNDERWRITING_REJECTED, `PolicyCancelled`)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DecisionRequest' }
+      responses:
+        '200':
+          description: Decided policy
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Policy' }
+        '400':
+          {
+            description: Validation failed,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '401':
+          {
+            description: Unauthenticated,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '403':
+          {
+            description: Not an admin,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '404':
+          {
+            description: Not found,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '409':
+          {
+            description: INVALID_STATE_TRANSITION or If-Match CONFLICT,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+
+  /v1/policies/{id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      operationId: cancelPolicy
+      tags: [policies]
+      summary: Cancel from draft/under_review/approved/active. Emits `PolicyCancelled`.
+      description: cancellationReason is CLIENT_REQUEST for clients/agents and ADMIN_ACTION for admins; `reason` is stored as the note.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CancelRequest' }
+      responses:
+        '200':
+          description: Cancelled policy
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Policy' }
+        '400':
+          {
+            description: Validation failed,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '401':
+          {
+            description: Unauthenticated,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '403':
+          {
+            description: Account not active,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '404':
+          {
+            description: Not found or not accessible,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '409':
+          {
+            description: INVALID_STATE_TRANSITION or If-Match CONFLICT,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+
+  /v1/underwriting-rules:
+    get:
+      operationId: listUnderwritingRules
+      tags: [underwriting]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: sort
+          in: query
+          schema: { type: string, enum: [code, -code, updatedAt, -updatedAt], default: code }
+        - name: type
+          in: query
+          schema: { $ref: '#/components/schemas/UnderwritingRuleType' }
+        - name: enabled
+          in: query
+          schema: { type: string, enum: ['true', 'false'] }
+      responses:
+        '200':
+          description: Page of rules
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UnderwritingRulePage' }
+        '400':
+          {
+            description: Validation failed,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '401':
+          {
+            description: Unauthenticated,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '403':
+          {
+            description: Not an admin,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+
+  /v1/underwriting-rules/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    put:
+      operationId: updateUnderwritingRule
+      tags: [underwriting]
+      summary: Update description, params (validated per rule type) and/or enabled. Audited.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateUnderwritingRuleRequest' }
+      responses:
+        '200':
+          description: Updated rule
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UnderwritingRule' }
+        '400':
+          {
+            description: Validation failed,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '401':
+          {
+            description: Unauthenticated,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '403':
+          {
+            description: Not an admin,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '404':
+          {
+            description: Not found,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '409':
+          {
+            description: If-Match CONFLICT,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+
+  /v1/audit-logs:
+    get:
+      operationId: listAuditLogs
+      tags: [audit]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: sort
+          in: query
+          schema: { type: string, enum: [occurredAt, -occurredAt, action, -action], default: -occurredAt }
+        - { name: actorId, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: action, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: resourceType, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: outcome, in: query, schema: { type: string, enum: [success, denied, failure] } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+      responses:
+        '200':
+          description: Page of audit records
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditPage' }
+        '400':
+          {
+            description: Validation failed,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '401':
+          {
+            description: Unauthenticated,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+        '403':
+          {
+            description: Not an admin,
+            content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } },
+          }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 10000, default: 1 }
+    PageSize:
+      name: pageSize
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: false
+      description: Expected current `version`, e.g. `"3"`. Mismatch => 409 CONFLICT.
+      schema: { type: string }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema: { type: string, pattern: '^[A-Za-z0-9_-]{16,128}$' }
+
+  schemas:
+    Problem:
+      type: object
+      additionalProperties: false
+      required: [type, title, status, code, detail, correlationId]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        code:
+          type: string
+          enum:
+            [
+              VALIDATION_FAILED,
+              IDEMPOTENCY_KEY_REQUIRED,
+              UNAUTHENTICATED,
+              FORBIDDEN,
+              NOT_FOUND,
+              CONFLICT,
+              INVALID_STATE_TRANSITION,
+              IDEMPOTENCY_REQUEST_IN_PROGRESS,
+              PAYLOAD_TOO_LARGE,
+              UNSUPPORTED_MEDIA_TYPE,
+              IDEMPOTENCY_KEY_REUSED,
+              RATE_LIMITED,
+              INTERNAL,
+              DEPENDENCY_UNAVAILABLE,
+            ]
+        detail: { type: string }
+        correlationId: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [path, message]
+            properties:
+              path: { type: string }
+              message: { type: string }
+
+    PageMeta:
+      type: object
+      additionalProperties: false
+      required: [page, pageSize, totalItems, totalPages]
+      properties:
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+        totalItems: { type: integer, minimum: 0 }
+        totalPages: { type: integer, minimum: 0 }
+
+    RatingInputs:
+      type: object
+      description: Rating input name -> value (integer or enum string), validated against the product's ratingInputs.
+      maxProperties: 50
+      additionalProperties: { type: [integer, string] }
+
+    CreateQuoteRequest:
+      type: object
+      additionalProperties: false
+      required: [productId, inputs]
+      properties:
+        clientId:
+          {
+            type: string,
+            format: uuid,
+            description: Defaults to the caller for clients; required for agents/admins,
+          }
+        productId: { type: string, format: uuid }
+        inputs: { $ref: '#/components/schemas/RatingInputs' }
+        coverageCodes:
+          type: array
+          maxItems: 50
+          items: { type: string, minLength: 1, maxLength: 32 }
+          description: Optional coverages; required coverages are always included.
+
+    UpdateQuoteRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        inputs: { $ref: '#/components/schemas/RatingInputs' }
+        coverageCodes:
+          type: array
+          maxItems: 50
+          items: { type: string, minLength: 1, maxLength: 32 }
+
+    BreakdownLine:
+      type: object
+      additionalProperties: false
+      required: [type, label, amountMinor]
+      description: |
+        base/factor/minimum lines carry the running base premium after the step; coverage lines carry the coverage premium.
+      properties:
+        type: { type: string, enum: [base, factor, minimum, coverage] }
+        label: { type: string }
+        input: { type: string }
+        value: { type: [integer, string, 'null'] }
+        factorBp: { type: integer, minimum: 0 }
+        coverageCode: { type: string }
+        amountMinor: { type: integer, minimum: 0 }
+
+    SelectedCoverage:
+      type: object
+      additionalProperties: false
+      required: [code, name, limitMinor, deductibleMinor, premiumMinor]
+      properties:
+        code: { type: string, maxLength: 32 }
+        name: { type: string, maxLength: 200 }
+        limitMinor: { type: integer, minimum: 0 }
+        deductibleMinor: { type: integer, minimum: 0 }
+        premiumMinor: { type: integer, minimum: 0 }
+
+    Quote:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          clientId,
+          clientName,
+          productId,
+          productCode,
+          productName,
+          pricingVersion,
+          engineVersion,
+          productSnapshotHash,
+          inputs,
+          coverageCodes,
+          coverages,
+          breakdown,
+          totalPremiumMinor,
+          currency,
+          status,
+          validUntil,
+          createdBy,
+          policyId,
+          version,
+          createdAt,
+          updatedAt,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        clientId: { type: string, format: uuid }
+        clientName: { type: [string, 'null'], description: From the CustomerUpdated projection }
+        productId: { type: string, format: uuid }
+        productCode: { type: string }
+        productName: { type: string }
+        pricingVersion: { type: integer }
+        engineVersion: { type: string }
+        productSnapshotHash: { type: string, pattern: '^[0-9a-f]{64}$' }
+        inputs: { $ref: '#/components/schemas/RatingInputs' }
+        coverageCodes: { type: array, items: { type: string } }
+        coverages: { type: array, items: { $ref: '#/components/schemas/SelectedCoverage' } }
+        breakdown: { type: array, items: { $ref: '#/components/schemas/BreakdownLine' } }
+        totalPremiumMinor: { type: integer, minimum: 0 }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        status: { type: string, enum: [quoted, converted, expired] }
+        validUntil: { type: string, format: date }
+        createdBy: { type: string }
+        policyId: { type: [string, 'null'], format: uuid }
+        version: { type: integer, minimum: 1 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    QuotePage:
+      type: object
+      additionalProperties: false
+      required: [data, page]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Quote' } }
+        page: { $ref: '#/components/schemas/PageMeta' }
+
+    QuoteComparison:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data: { type: array, minItems: 2, maxItems: 4, items: { $ref: '#/components/schemas/Quote' } }
+
+    QuoteCalculation:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          quoteId,
+          reproducible,
+          storedTotal,
+          recomputedTotal,
+          breakdown,
+          engineVersion,
+          pricingVersion,
+          productSnapshotHash,
+        ]
+      properties:
+        quoteId: { type: string, format: uuid }
+        reproducible:
+          {
+            type: boolean,
+            description: true when the recomputed breakdown/total and snapshot hash equal the stored ones,
+          }
+        storedTotal: { type: integer, minimum: 0 }
+        recomputedTotal: { type: [integer, 'null'], minimum: 0 }
+        breakdown: { type: array, items: { $ref: '#/components/schemas/BreakdownLine' } }
+        engineVersion: { type: string }
+        pricingVersion: { type: integer }
+        productSnapshotHash: { type: string, pattern: '^[0-9a-f]{64}$' }
+
+    PolicyStatus:
+      type: string
+      enum: [draft, under_review, approved, active, cancelled, expired]
+
+    StatusHistoryEntry:
+      type: object
+      additionalProperties: false
+      required: [from, to, actorId, actorRole, reason, at]
+      properties:
+        from: { type: [string, 'null'] }
+        to: { type: string }
+        actorId: { type: string }
+        actorRole: { type: string, enum: [client, agent, admin, system] }
+        reason: { type: [string, 'null'] }
+        at: { type: string, format: date-time }
+
+    Policy:
+      type: object
+      additionalProperties: false
+      description: |
+        `underwritingFlags` is present only for admins. `statusHistory` is present on single-policy responses, not in lists.
+      required:
+        [
+          id,
+          policyNumber,
+          clientId,
+          clientName,
+          quoteId,
+          productId,
+          productName,
+          coverages,
+          premiumMinor,
+          currency,
+          termMonths,
+          status,
+          effectiveDate,
+          expiryDate,
+          renewalDate,
+          decisionReason,
+          cancellationReason,
+          cancellationNote,
+          paymentId,
+          submittedAt,
+          approvedAt,
+          activatedAt,
+          cancelledAt,
+          expiredAt,
+          createdBy,
+          version,
+          createdAt,
+          updatedAt,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        policyNumber: { type: string, pattern: '^POL-[0-9]{4}-[0-9]{6}$' }
+        clientId: { type: string, format: uuid }
+        clientName: { type: [string, 'null'] }
+        quoteId: { type: string, format: uuid }
+        productId: { type: string, format: uuid }
+        productName: { type: string }
+        coverages: { type: array, items: { $ref: '#/components/schemas/SelectedCoverage' } }
+        premiumMinor: { type: integer, minimum: 0 }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        termMonths: { type: integer, minimum: 1, maximum: 60 }
+        status: { $ref: '#/components/schemas/PolicyStatus' }
+        effectiveDate: { type: [string, 'null'], format: date }
+        expiryDate: { type: [string, 'null'], format: date }
+        renewalDate: { type: [string, 'null'], format: date }
+        underwritingFlags: { type: array, items: { type: string, maxLength: 100 } }
+        decisionReason: { type: [string, 'null'] }
+        cancellationReason:
+          {
+            type: [string, 'null'],
+            enum: [UNDERWRITING_REJECTED, CLIENT_REQUEST, ADMIN_ACTION, NON_PAYMENT, null],
+          }
+        cancellationNote: { type: [string, 'null'] }
+        paymentId: { type: [string, 'null'], format: uuid }
+        submittedAt: { type: [string, 'null'], format: date-time }
+        approvedAt: { type: [string, 'null'], format: date-time }
+        activatedAt: { type: [string, 'null'], format: date-time }
+        cancelledAt: { type: [string, 'null'], format: date-time }
+        expiredAt: { type: [string, 'null'], format: date-time }
+        createdBy: { type: string }
+        version: { type: integer, minimum: 1 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        statusHistory: { type: array, items: { $ref: '#/components/schemas/StatusHistoryEntry' } }
+
+    PolicyPage:
+      type: object
+      additionalProperties: false
+      required: [data, page]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Policy' } }
+        page: { $ref: '#/components/schemas/PageMeta' }
+
+    DecisionRequest:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision: { type: string, enum: [approve, reject] }
+        reason: { type: string, minLength: 1, maxLength: 1000, description: Required when rejecting }
+
+    CancelRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+
+    UnderwritingRuleType:
+      type: string
+      enum: [max_total_premium, max_coverage_limit, input_range]
+
+    UnderwritingRule:
+      type: object
+      additionalProperties: false
+      required: [id, code, description, type, params, action, enabled, version, updatedBy, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        description: { type: string }
+        type: { $ref: '#/components/schemas/UnderwritingRuleType' }
+        params:
+          type: object
+          description: |
+            max_total_premium `{ maxMinor }`; max_coverage_limit `{ maxLimitMinor }`; input_range `{ input, min?, max? }`.
+        action: { type: string, enum: [flag] }
+        enabled: { type: boolean }
+        version: { type: integer, minimum: 1 }
+        updatedBy: { type: [string, 'null'] }
+        updatedAt: { type: string, format: date-time }
+
+    UnderwritingRulePage:
+      type: object
+      additionalProperties: false
+      required: [data, page]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/UnderwritingRule' } }
+        page: { $ref: '#/components/schemas/PageMeta' }
+
+    UpdateUnderwritingRuleRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        description: { type: string, minLength: 1, maxLength: 500 }
+        params: { type: object }
+        enabled: { type: boolean }
+
+    AuditRecord:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          occurredAt,
+          actorId,
+          actorRole,
+          action,
+          resourceType,
+          resourceId,
+          outcome,
+          correlationId,
+          details,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        occurredAt: { type: string, format: date-time }
+        actorId: { type: string }
+        actorRole: { type: string }
+        action: { type: string }
+        resourceType: { type: string }
+        resourceId: { type: [string, 'null'] }
+        outcome: { type: string, enum: [success, denied, failure] }
+        correlationId: { type: string }
+        details: { type: object }
+
+    AuditPage:
+      type: object
+      additionalProperties: false
+      required: [data, page]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/AuditRecord' } }
+        page: { $ref: '#/components/schemas/PageMeta' }

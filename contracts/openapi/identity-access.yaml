@@ -1,0 +1,959 @@
+openapi: 3.1.0
+info:
+  title: identity-access
+  version: 1.0.0
+  description: |
+    Users, credentials, roles, account status, agent->client assignments (system of record) and the
+    OIDC provider (authorization code + PKCE S256, RS256 JWKS, refresh token rotation with reuse detection).
+    Every `/v1/*` operation requires a bearer access token unless marked public. OAuth/OIDC endpoints use
+    the OAuth 2.0 error format (`{error, error_description}`) instead of problem+json.
+servers:
+  - url: http://localhost:4001
+tags:
+  - name: oidc
+  - name: me
+  - name: users
+  - name: assignments
+  - name: admin
+paths:
+  /.well-known/openid-configuration:
+    get:
+      operationId: getOpenIdConfiguration
+      tags: [oidc]
+      security: []
+      responses:
+        '200':
+          description: OIDC discovery document
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OpenIdConfiguration' }
+  /.well-known/jwks.json:
+    get:
+      operationId: getJwks
+      tags: [oidc]
+      security: []
+      responses:
+        '200':
+          description: Public signing keys (active key first; previous keys kept for rotation)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Jwks' }
+  /oauth/authorize:
+    get:
+      operationId: authorize
+      tags: [oidc]
+      security: []
+      description: |
+        Validates the authorization request and renders the server-side login form. An unknown `client_id` or a
+        `redirect_uri` not on the exact-match allow-list renders an error page (400, never redirects). Other invalid
+        parameters redirect to the redirect URI with `error=invalid_request` (or `unsupported_response_type`,
+        `invalid_scope`) and `state`.
+      parameters:
+        - { name: client_id, in: query, required: true, schema: { type: string, maxLength: 100 } }
+        - { name: redirect_uri, in: query, required: true, schema: { type: string, maxLength: 2000 } }
+        - { name: response_type, in: query, required: true, schema: { const: code } }
+        - {
+            name: scope,
+            in: query,
+            required: false,
+            schema: { type: string, maxLength: 200, example: openid email profile },
+          }
+        - { name: state, in: query, required: true, schema: { type: string, minLength: 8, maxLength: 512 } }
+        - { name: nonce, in: query, required: true, schema: { type: string, minLength: 8, maxLength: 512 } }
+        - {
+            name: code_challenge,
+            in: query,
+            required: true,
+            schema: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' },
+          }
+        - { name: code_challenge_method, in: query, required: true, schema: { const: S256 } }
+      responses:
+        '200':
+          description: Login form (sets a short-lived HttpOnly login CSRF cookie)
+          content:
+            text/html:
+              schema: { type: string }
+        '302':
+          description: Redirect to the client with an OAuth error and state
+        '400':
+          description: Invalid client or redirect URI (HTML error page)
+          content:
+            text/html:
+              schema: { type: string }
+    post:
+      operationId: submitLogin
+      tags: [oidc]
+      security: []
+      description: |
+        Credential submission from the login form. On success redirects (302) to `redirect_uri?code=…&state=…`
+        with a single-use authorization code valid for 60 s. On failure re-renders the form (401) with a generic
+        error (no user enumeration). 5 consecutive failures lock the account for 15 minutes. Rate limited per IP.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/LoginForm' }
+      responses:
+        '302':
+          description: Redirect to the client with `code` and `state` (or an OAuth error)
+        '400':
+          description: Invalid client/redirect URI or expired/invalid login form (HTML)
+          content:
+            text/html:
+              schema: { type: string }
+        '401':
+          description: Sign-in failed (generic message, HTML form re-rendered)
+          content:
+            text/html:
+              schema: { type: string }
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /oauth/token:
+    post:
+      operationId: token
+      tags: [oidc]
+      security: [{ clientBasic: [] }, {}]
+      description: |
+        Client authentication via `client_secret_basic` or `client_secret_post`.
+        `authorization_code` grant verifies PKCE, redirect URI, client and single use; `refresh_token` grant rotates the
+        refresh token; presenting an already-rotated refresh token revokes the whole token family.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/TokenRequest' }
+      responses:
+        '200':
+          description: Tokens
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenResponse' }
+        '400':
+          description: invalid_request / invalid_grant / unsupported_grant_type
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OAuthError' }
+        '401':
+          description: invalid_client
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OAuthError' }
+        '429':
+          description: Rate limited
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OAuthError' }
+  /oauth/revoke:
+    post:
+      operationId: revokeToken
+      tags: [oidc]
+      security: [{ clientBasic: [] }, {}]
+      description: RFC 7009. Revokes the refresh token's whole family. Unknown tokens also return 200.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/RevokeRequest' }
+      responses:
+        '200':
+          description: Revoked (or token unknown)
+        '400':
+          description: invalid_request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OAuthError' }
+        '401':
+          description: invalid_client
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OAuthError' }
+  /oauth/userinfo:
+    get:
+      operationId: userInfo
+      tags: [oidc]
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Claims about the authenticated user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserInfo' }
+        '401':
+          description: invalid_token (missing/invalid token or inactive account)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OAuthError' }
+  /v1/registrations:
+    post:
+      operationId: register
+      tags: [users]
+      security: []
+      description: Public self-registration as a client. Tighter per-IP rate limit.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegistrationRequest' }
+      responses:
+        '201':
+          description: Client account created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/me:
+    get:
+      operationId: getMe
+      tags: [me]
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: updateMe
+      tags: [me]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateMeRequest' }
+      responses:
+        '200':
+          description: Updated user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/me/password:
+    post:
+      operationId: changeMyPassword
+      tags: [me]
+      security: [{ bearerAuth: [] }]
+      description: Changes the password; all refresh token families of the user are revoked.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChangePasswordRequest' }
+      responses:
+        '204':
+          description: Password changed
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/me/assignments:
+    get:
+      operationId: getMyAssignments
+      tags: [assignments]
+      security: [{ bearerAuth: [] }]
+      description: Agent only. The calling agent's assigned clients.
+      responses:
+        '200':
+          description: Assignments
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Assignments' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/users:
+    get:
+      operationId: listUsers
+      tags: [users]
+      security: [{ bearerAuth: [] }]
+      description: Admin only.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: sort
+          in: query
+          schema: { enum: [email, -email, createdAt, -createdAt, displayName, -displayName] }
+          description: Default `email`. ID is always the tiebreaker.
+        - { name: role, in: query, schema: { $ref: '#/components/schemas/Role' } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/UserStatus' } }
+        - {
+            name: q,
+            in: query,
+            schema: { type: string, maxLength: 100 },
+            description: Case-insensitive substring of email or display name,
+          }
+      responses:
+        '200':
+          description: Page of users
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createUser
+      tags: [users]
+      security: [{ bearerAuth: [] }]
+      description: Admin creates a client, agent or admin account with an initial password.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateUserRequest' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /v1/users/{id}:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    get:
+      operationId: getUser
+      tags: [users]
+      security: [{ bearerAuth: [] }]
+      description: Admin only.
+      responses:
+        '200':
+          description: User
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      operationId: updateUser
+      tags: [users]
+      security: [{ bearerAuth: [] }]
+      description: |
+        Admin updates display name and/or role. An admin cannot change their own role (403); the last active admin
+        cannot be demoted (409); deactivated users cannot be changed (409). Changing role away from `agent` clears
+        the agent's assignments; a client changed to another role is removed from every agent's assignments.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateUserRequest' }
+      responses:
+        '200':
+          description: Updated user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/users/{id}/status:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    post:
+      operationId: changeUserStatus
+      tags: [users]
+      security: [{ bearerAuth: [] }]
+      description: |
+        Admin suspends, reactivates or deactivates an account (`active ⇄ suspended → deactivated`, `active → deactivated`;
+        deactivated is terminal). Own status cannot be changed (403); the last active admin cannot be suspended or
+        deactivated (409). Suspending/deactivating revokes all refresh token families of the user.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StatusChangeRequest' }
+      responses:
+        '200':
+          description: Updated user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/agents/{agentId}/assignments:
+    parameters:
+      - name: agentId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: getAgentAssignments
+      tags: [assignments]
+      security: [{ bearerAuth: [] }]
+      description: Admin, or the agent itself (other agents get 404).
+      responses:
+        '200':
+          description: Assignments
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Assignments' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      operationId: setAgentAssignments
+      tags: [assignments]
+      security: [{ bearerAuth: [] }]
+      description: Admin replaces the agent's full set of assigned clients. Only non-deactivated `client` users can be assigned.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AssignmentsRequest' }
+      responses:
+        '200':
+          description: Assignments after the change
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Assignments' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/roles:
+    get:
+      operationId: listRoles
+      tags: [admin]
+      security: [{ bearerAuth: [] }]
+      description: Static role -> permission matrix (docs/domain-model.md#roles--permissions-rbac--ownership).
+      responses:
+        '200':
+          description: Roles
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoleList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/security-events:
+    get:
+      operationId: listSecurityEvents
+      tags: [admin]
+      security: [{ bearerAuth: [] }]
+      description: Admin only. Audit entries for logins, lockouts, token reuse, password changes and every denied action.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - { name: sort, in: query, schema: { enum: [occurredAt, -occurredAt] } }
+        - name: action
+          in: query
+          schema:
+            enum:
+              [
+                LOGIN_SUCCEEDED,
+                LOGIN_FAILED,
+                SECURITY_LOCKOUT,
+                REFRESH_TOKEN_REUSE,
+                AUTH_CODE_REUSE,
+                TOKEN_REVOKED,
+                PASSWORD_CHANGED,
+                PASSWORD_CHANGE_FAILED,
+              ]
+        - { name: actorId, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: resourceId, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: outcome, in: query, schema: { enum: [success, denied, failure] } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+      responses:
+        '200':
+          description: Page of security events
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/audit-logs:
+    get:
+      operationId: listAuditLogs
+      tags: [admin]
+      security: [{ bearerAuth: [] }]
+      description: Admin only.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - { name: sort, in: query, schema: { enum: [occurredAt, -occurredAt, action, -action] } }
+        - { name: actorId, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: action, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: resourceType, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: outcome, in: query, schema: { enum: [success, denied, failure] } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+      responses:
+        '200':
+          description: Page of audit records
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    clientBasic:
+      type: http
+      scheme: basic
+      description: OAuth client authentication (client_secret_basic). client_secret_post is also accepted.
+  parameters:
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 10000, default: 1 }
+    PageSize:
+      name: pageSize
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    UserId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: false
+      description: Expected current `version` (e.g. `"3"`); mismatch => 409 CONFLICT.
+      schema: { type: string, pattern: '^"?[0-9]{1,10}"?$' }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema: { type: string, pattern: '^[A-Za-z0-9_-]{16,128}$' }
+  responses:
+    BadRequest:
+      description: VALIDATION_FAILED
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthorized:
+      description: UNAUTHENTICATED
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: FORBIDDEN (role not permitted, own role/status change, or inactive account)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: NOT_FOUND
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflict:
+      description: CONFLICT or INVALID_STATE_TRANSITION
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unprocessable:
+      description: IDEMPOTENCY_KEY_REUSED
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    TooManyRequests:
+      description: RATE_LIMITED
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    Problem:
+      type: object
+      additionalProperties: false
+      required: [type, title, status, code, detail, correlationId]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        code:
+          enum:
+            [
+              VALIDATION_FAILED,
+              IDEMPOTENCY_KEY_REQUIRED,
+              UNAUTHENTICATED,
+              FORBIDDEN,
+              NOT_FOUND,
+              CONFLICT,
+              INVALID_STATE_TRANSITION,
+              IDEMPOTENCY_REQUEST_IN_PROGRESS,
+              PAYLOAD_TOO_LARGE,
+              UNSUPPORTED_MEDIA_TYPE,
+              IDEMPOTENCY_KEY_REUSED,
+              RATE_LIMITED,
+              INTERNAL,
+              DEPENDENCY_UNAVAILABLE,
+            ]
+        detail: { type: string }
+        correlationId: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [path, message]
+            properties:
+              path: { type: string }
+              message: { type: string }
+    PageMeta:
+      type: object
+      additionalProperties: false
+      required: [page, pageSize, totalItems, totalPages]
+      properties:
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+        totalItems: { type: integer, minimum: 0 }
+        totalPages: { type: integer, minimum: 0 }
+    OAuthError:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          enum:
+            [
+              invalid_request,
+              invalid_client,
+              invalid_grant,
+              unauthorized_client,
+              unsupported_grant_type,
+              invalid_scope,
+              invalid_token,
+              temporarily_unavailable,
+              server_error,
+            ]
+        error_description: { type: string }
+    Role:
+      enum: [client, agent, admin]
+    UserStatus:
+      enum: [active, suspended, deactivated]
+    Email:
+      type: string
+      format: email
+      maxLength: 254
+    Password:
+      type: string
+      minLength: 12
+      maxLength: 256
+      description: ≥ 12 chars, at least 3 of lower/upper/digit/symbol, not equal to the email.
+    DisplayName:
+      type: string
+      minLength: 1
+      maxLength: 200
+    User:
+      type: object
+      additionalProperties: false
+      required:
+        [id, email, role, status, statusReason, displayName, lockedUntil, version, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        email: { $ref: '#/components/schemas/Email' }
+        role: { $ref: '#/components/schemas/Role' }
+        status: { $ref: '#/components/schemas/UserStatus' }
+        statusReason: { type: [string, 'null'], maxLength: 500 }
+        displayName: { $ref: '#/components/schemas/DisplayName' }
+        lockedUntil: { type: [string, 'null'], format: date-time }
+        version: { type: integer, minimum: 1 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    UserPage:
+      type: object
+      additionalProperties: false
+      required: [data, page]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/User' }
+        page: { $ref: '#/components/schemas/PageMeta' }
+    RegistrationRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password, displayName]
+      properties:
+        email: { $ref: '#/components/schemas/Email' }
+        password: { $ref: '#/components/schemas/Password' }
+        displayName: { $ref: '#/components/schemas/DisplayName' }
+    UpdateMeRequest:
+      type: object
+      additionalProperties: false
+      required: [displayName]
+      properties:
+        displayName: { $ref: '#/components/schemas/DisplayName' }
+    ChangePasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword: { type: string, minLength: 1, maxLength: 256 }
+        newPassword: { $ref: '#/components/schemas/Password' }
+    CreateUserRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password, role, displayName]
+      properties:
+        email: { $ref: '#/components/schemas/Email' }
+        password: { $ref: '#/components/schemas/Password' }
+        role: { $ref: '#/components/schemas/Role' }
+        displayName: { $ref: '#/components/schemas/DisplayName' }
+    UpdateUserRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        displayName: { $ref: '#/components/schemas/DisplayName' }
+        role: { $ref: '#/components/schemas/Role' }
+    StatusChangeRequest:
+      type: object
+      additionalProperties: false
+      required: [status, reason]
+      properties:
+        status: { $ref: '#/components/schemas/UserStatus' }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    AssignmentsRequest:
+      type: object
+      additionalProperties: false
+      required: [clientIds]
+      properties:
+        clientIds:
+          type: array
+          maxItems: 1000
+          uniqueItems: true
+          items: { type: string, format: uuid }
+    AssignedClient:
+      type: object
+      additionalProperties: false
+      required: [id, email, displayName, status]
+      properties:
+        id: { type: string, format: uuid }
+        email: { $ref: '#/components/schemas/Email' }
+        displayName: { $ref: '#/components/schemas/DisplayName' }
+        status: { $ref: '#/components/schemas/UserStatus' }
+    Assignments:
+      type: object
+      additionalProperties: false
+      required: [agentId, version, clientIds, clients]
+      properties:
+        agentId: { type: string, format: uuid }
+        version: { type: integer, minimum: 1, description: The agent user's version }
+        clientIds:
+          type: array
+          items: { type: string, format: uuid }
+        clients:
+          type: array
+          items: { $ref: '#/components/schemas/AssignedClient' }
+    RoleList:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [role, description, permissions]
+            properties:
+              role: { $ref: '#/components/schemas/Role' }
+              description: { type: string }
+              permissions:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [capability, scope]
+                  properties:
+                    capability: { type: string }
+                    scope: { enum: [public, self, own, assigned_clients, all] }
+    AuditRecord:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          occurredAt,
+          actorId,
+          actorRole,
+          action,
+          resourceType,
+          resourceId,
+          outcome,
+          correlationId,
+          details,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        occurredAt: { type: string, format: date-time }
+        actorId: { type: string }
+        actorRole: { type: string }
+        action: { type: string }
+        resourceType: { type: string }
+        resourceId: { type: [string, 'null'] }
+        outcome: { enum: [success, denied, failure] }
+        correlationId: { type: string }
+        details: { type: object }
+    AuditPage:
+      type: object
+      additionalProperties: false
+      required: [data, page]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/AuditRecord' }
+        page: { $ref: '#/components/schemas/PageMeta' }
+    LoginForm:
+      type: object
+      required:
+        [
+          client_id,
+          redirect_uri,
+          response_type,
+          state,
+          nonce,
+          code_challenge,
+          code_challenge_method,
+          csrf,
+          email,
+          password,
+        ]
+      properties:
+        client_id: { type: string }
+        redirect_uri: { type: string }
+        response_type: { const: code }
+        scope: { type: string }
+        state: { type: string }
+        nonce: { type: string }
+        code_challenge: { type: string }
+        code_challenge_method: { const: S256 }
+        csrf: { type: string, description: Hidden token bound to the HttpOnly login CSRF cookie }
+        email: { type: string }
+        password: { type: string }
+    TokenRequest:
+      type: object
+      required: [grant_type]
+      properties:
+        grant_type: { enum: [authorization_code, refresh_token] }
+        code: { type: string }
+        redirect_uri: { type: string }
+        code_verifier: { type: string, pattern: '^[A-Za-z0-9._~-]{43,128}$' }
+        refresh_token: { type: string }
+        client_id: { type: string }
+        client_secret: { type: string }
+    RevokeRequest:
+      type: object
+      required: [token]
+      properties:
+        token: { type: string }
+        token_type_hint: { enum: [refresh_token, access_token] }
+        client_id: { type: string }
+        client_secret: { type: string }
+    TokenResponse:
+      type: object
+      additionalProperties: false
+      required: [access_token, token_type, expires_in, refresh_token, scope]
+      properties:
+        access_token:
+          {
+            type: string,
+            description: 'JWT RS256, 300 s; claims iss, sub, aud=OIDC_AUDIENCE, role, email, token_use=access, jti',
+          }
+        token_type: { const: Bearer }
+        expires_in: { type: integer, maximum: 300 }
+        refresh_token:
+          { type: string, description: Opaque, rotated on every use, 8 h absolute family lifetime }
+        refresh_expires_in: { type: integer, minimum: 0 }
+        id_token:
+          {
+            type: string,
+            description: 'JWT RS256; aud=client_id; nonce, sub, email, role, name (authorization_code grant only)',
+          }
+        scope: { type: string }
+    UserInfo:
+      type: object
+      additionalProperties: false
+      required: [sub, email, name, role]
+      properties:
+        sub: { type: string, format: uuid }
+        email: { $ref: '#/components/schemas/Email' }
+        name: { type: string }
+        role: { $ref: '#/components/schemas/Role' }
+    OpenIdConfiguration:
+      type: object
+      required:
+        [
+          issuer,
+          authorization_endpoint,
+          token_endpoint,
+          jwks_uri,
+          response_types_supported,
+          subject_types_supported,
+          id_token_signing_alg_values_supported,
+          code_challenge_methods_supported,
+        ]
+      additionalProperties: false
+      properties:
+        issuer: { type: string }
+        authorization_endpoint: { type: string }
+        token_endpoint: { type: string }
+        userinfo_endpoint: { type: string }
+        jwks_uri: { type: string }
+        revocation_endpoint: { type: string }
+        scopes_supported: { type: array, items: { type: string } }
+        response_types_supported: { type: array, items: { type: string } }
+        response_modes_supported: { type: array, items: { type: string } }
+        grant_types_supported: { type: array, items: { type: string } }
+        subject_types_supported: { type: array, items: { type: string } }
+        id_token_signing_alg_values_supported: { type: array, items: { type: string } }
+        token_endpoint_auth_methods_supported: { type: array, items: { type: string } }
+        revocation_endpoint_auth_methods_supported: { type: array, items: { type: string } }
+        code_challenge_methods_supported: { type: array, items: { type: string } }
+        claims_supported: { type: array, items: { type: string } }
+    Jwks:
+      type: object
+      additionalProperties: false
+      required: [keys]
+      properties:
+        keys:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            additionalProperties: false
+            required: [kty, kid, alg, use, n, e]
+            properties:
+              kty: { const: RSA }
+              kid: { type: string }
+              alg: { const: RS256 }
+              use: { const: sig }
+              n: { type: string }
+              e: { type: string }

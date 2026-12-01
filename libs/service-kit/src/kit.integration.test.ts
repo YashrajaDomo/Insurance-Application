@@ -159,4 +159,32 @@ describe('service-kit', () => {
     expect(c.decrypt(enc)).toBe('1985-01-01');
     expect(() => c.decrypt(enc.slice(0, -4) + 'AAAA')).toThrow();
   });
+
+  it('[AC-AUTHZ-05] an agent demoted to another role loses all client access', async () => {
+    const policy = new AccessPolicy(db);
+    const ev = (v: number, role: 'agent' | 'client') =>
+      makeEvent(
+        {
+          eventType: 'IdentityChanged',
+          aggregateType: 'user',
+          aggregateId: 'agent-9',
+          aggregateVersion: v,
+          payload: {
+            userId: 'agent-9',
+            role,
+            status: 'active',
+            email: 'a@x',
+            displayName: 'A',
+            change: 'role_changed',
+            ...(role === 'agent' ? { assignedClientIds: ['client-9'] } : {}),
+          },
+        },
+        ctx,
+      ) as EventEnvelope;
+    await db.tx((tx) => projectIdentityChanged(tx, ev(1, 'agent')));
+    const a9: Principal = { userId: 'agent-9', role: 'agent', token: '' };
+    expect(await policy.canAccessClient(a9, 'client-9')).toBe(true);
+    await db.tx((tx) => projectIdentityChanged(tx, ev(2, 'client')));
+    expect(await policy.canAccessClient(a9, 'client-9')).toBe(false);
+  });
 });

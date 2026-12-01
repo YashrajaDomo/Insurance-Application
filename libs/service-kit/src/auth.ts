@@ -153,7 +153,15 @@ export async function projectIdentityChanged(tx: Tx, event: EventEnvelope): Prom
     [p.userId, p.status, v],
   );
   if (applied.length === 0) return;
-  if (p.role !== 'agent' || !p.assignedClientIds) return;
+  if (p.role !== 'agent') {
+    // No longer an agent (or never was): make sure no client access survives a role change.
+    await tx.query(
+      'UPDATE agent_assignments SET active = false, source_version = $2, updated_at = now() WHERE agent_id = $1',
+      [p.userId, v],
+    );
+    return;
+  }
+  if (!p.assignedClientIds) return;
   await tx.query(
     'UPDATE agent_assignments SET active = false, source_version = $2, updated_at = now() WHERE agent_id = $1',
     [p.userId, v],

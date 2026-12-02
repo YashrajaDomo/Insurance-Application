@@ -14,7 +14,11 @@ let auth: TestAuth;
 
 beforeAll(async () => {
   auth = await createTestAuth();
-  ({ app, runtime } = await buildService({ env: serviceEnv(), broker: new InMemoryBroker(), verifier: auth.verifier }));
+  ({ app, runtime } = await buildService({
+    env: serviceEnv(),
+    broker: new InMemoryBroker(),
+    verifier: auth.verifier,
+  }));
 });
 afterAll(async () => {
   await app.close();
@@ -28,7 +32,11 @@ const ENDPOINTS: [Method, string, object?][] = [
   ['POST', '/v1/me/password', { currentPassword: 'x', newPassword: 'Another-Passw0rd' }],
   ['GET', '/v1/me/assignments'],
   ['GET', '/v1/users'],
-  ['POST', '/v1/users', { email: 'a@b.test', password: 'Initial-Passw0rd', role: 'client', displayName: 'A' }],
+  [
+    'POST',
+    '/v1/users',
+    { email: 'a@b.test', password: 'Initial-Passw0rd', role: 'client', displayName: 'A' },
+  ],
   ['GET', `/v1/users/${IDS.erin}`],
   ['PATCH', `/v1/users/${IDS.erin}`, { displayName: 'X' }],
   ['POST', `/v1/users/${IDS.erin}/status`, { status: 'suspended', reason: 'x' }],
@@ -40,13 +48,19 @@ const ENDPOINTS: [Method, string, object?][] = [
 ];
 
 /** Admin-only operations (403 for client and agent). */
-const ADMIN_ONLY = ENDPOINTS.filter(([method, url]) =>
-  ['/v1/users', '/v1/security-events', '/v1/audit-logs'].some((p) => url.startsWith(p)) ||
-  (method === 'PUT' && url.startsWith('/v1/agents/')),
+const ADMIN_ONLY = ENDPOINTS.filter(
+  ([method, url]) =>
+    ['/v1/users', '/v1/security-events', '/v1/audit-logs'].some((p) => url.startsWith(p)) ||
+    (method === 'PUT' && url.startsWith('/v1/agents/')),
 );
 
 const send = (token: string | undefined, [method, url, payload]: [Method, string, object?]) =>
-  app.inject({ method, url, ...(payload ? { payload } : {}), headers: token ? { authorization: `Bearer ${token}` } : {} });
+  app.inject({
+    method,
+    url,
+    ...(payload ? { payload } : {}),
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+  });
 
 describe('identity-access authorization matrix', () => {
   it('[AC-AUTHZ-01] every /v1 endpoint except registration requires a valid access token', async () => {
@@ -61,7 +75,9 @@ describe('identity-access authorization matrix', () => {
     expect((await send(wrongAudience, ['GET', '/v1/users'])).statusCode).toBe(401);
     // Public endpoints.
     expect((await app.inject({ method: 'GET', url: '/.well-known/jwks.json' })).statusCode).toBe(200);
-    expect((await app.inject({ method: 'POST', url: '/v1/registrations', payload: {} })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'POST', url: '/v1/registrations', payload: {} })).statusCode).toBe(
+      400,
+    );
   });
 
   it('[AC-AUTHZ-03] clients and agents get 403 on admin operations and denied mutations are audited', async () => {
@@ -76,7 +92,10 @@ describe('identity-access authorization matrix', () => {
         expect(res.json().code).toBe('FORBIDDEN');
       }
     }
-    const denied = await runtime.db.query(`SELECT action FROM audit_log WHERE outcome = 'denied' AND actor_id IN ($1, $2)`, [IDS.carol, IDS.alice]);
+    const denied = await runtime.db.query(
+      `SELECT action FROM audit_log WHERE outcome = 'denied' AND actor_id IN ($1, $2)`,
+      [IDS.carol, IDS.alice],
+    );
     // POST users, PATCH user, POST status, PUT assignments for each of the two callers.
     expect(denied).toHaveLength(8);
     // Clients cannot read agent assignments or use the agent-only endpoint.
@@ -84,7 +103,7 @@ describe('identity-access authorization matrix', () => {
     expect((await send(tokens.client, ['GET', '/v1/me/assignments'])).statusCode).toBe(403);
   });
 
-  it('[AC-AUTHZ-02][AC-AUTHZ-04] an agent cannot read another agent\'s assignments (404); own is allowed', async () => {
+  it("[AC-AUTHZ-02][AC-AUTHZ-04] an agent cannot read another agent's assignments (404); own is allowed", async () => {
     const alice = await auth.token({ userId: IDS.alice, role: 'agent' });
     expect((await send(alice, ['GET', `/v1/agents/${IDS.bob}/assignments`])).statusCode).toBe(404);
     const own = await send(alice, ['GET', `/v1/agents/${IDS.alice}/assignments`]);
@@ -107,7 +126,7 @@ describe('identity-access authorization matrix', () => {
     expect(res.json().code).toBe('FORBIDDEN');
   });
 
-  it('[AC-AUTHZ-05] removing an assignment revokes the agent\'s access in the projection', async () => {
+  it("[AC-AUTHZ-05] removing an assignment revokes the agent's access in the projection", async () => {
     const policy = new AccessPolicy(runtime.db);
     const alice = { userId: IDS.alice, role: 'agent' as const, token: '' };
     expect(await policy.canAccessClient(alice, IDS.dave)).toBe(true);
@@ -119,4 +138,3 @@ describe('identity-access authorization matrix', () => {
     expect(await policy.canAccessClient(alice, IDS.carol)).toBe(true);
   });
 });
-

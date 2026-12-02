@@ -11,7 +11,7 @@ import {
   type Tx,
 } from '@insurance/service-kit';
 import { createNotifications, clientName } from './notify.js';
-import { formatMoney } from './domain/templates.js';
+import { formatMoney, humanizeStatus } from './domain/templates.js';
 import { buildPolicyPdf } from './domain/pdf.js';
 import { insertDocument } from './documents.js';
 import type { DocumentStorage } from './storage.js';
@@ -139,7 +139,7 @@ async function onIdentityChanged(tx: Tx, event: EventEnvelope) {
       templateKey: 'account_status_changed',
       clientId: p.userId,
       includeAgents: false,
-      vars: { status: p.status },
+      vars: { status: humanizeStatus(p.status) },
       email: p.email,
     });
   }
@@ -166,7 +166,7 @@ async function onPolicyActivated(tx: Tx, event: EventEnvelope, storage: Document
   let documentId = existing[0]?.id;
   if (!documentId) {
     const pdf = buildPolicyPdf({ ...p, clientName: (await clientName(tx, p.clientId)) || p.clientId });
-    const storageKey = await storage.put(pdf);
+    const storageKey = await storage.put(pdf, { contentType: 'application/pdf' });
     const ctx: EventContext = {
       producer: SERVICE,
       actor: { userId: 'system', role: 'system' },
@@ -272,8 +272,8 @@ async function onSimpleEvent(tx: Tx, event: EventEnvelope) {
       const p = schemas.ClaimStatusChanged.parse(event.payload);
       return notify('claim_status_changed', p.clientId, true, {
         claimNumber: p.claimNumber,
-        from: p.from,
-        to: p.to,
+        from: humanizeStatus(p.from),
+        to: humanizeStatus(p.to),
         reason: p.reason,
         amount:
           p.approvedAmountMinor === undefined ? undefined : formatMoney(p.approvedAmountMinor, p.currency),

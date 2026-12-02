@@ -11,6 +11,7 @@ export const ROUTES: Record<string, Service> = {
   agents: 'identity',
   me: 'identity',
   roles: 'identity',
+  'security-events': 'identity',
   customers: 'customer',
   products: 'customer',
   quotes: 'quote',
@@ -25,7 +26,14 @@ export const ROUTES: Record<string, Service> = {
   'notification-templates': 'notification',
   'notification-settings': 'notification',
   documents: 'notification',
+  'knowledge-base': 'notification',
+  assistant: 'notification',
 };
+
+/** Prefixes whose uploads may be up to 11 MiB (one 10 MiB file plus multipart framing). */
+const UPLOAD_PREFIXES = new Set(['documents', 'knowledge-base']);
+/** Prefixes that call the LLM and therefore get the longer AI upstream timeout. */
+const SLOW_PREFIXES = new Set(['assistant']);
 
 export const MiB = 1024 * 1024;
 
@@ -39,6 +47,8 @@ export interface ApiRoute {
   isPublic: boolean;
   /** Max request body bytes: 11 MiB for document uploads, 1 MiB elsewhere. */
   bodyLimit: number;
+  /** True for routes that wait on the LLM (use AI_UPSTREAM_TIMEOUT_MS instead of UPSTREAM_TIMEOUT_MS). */
+  slow: boolean;
 }
 
 /** Splits a raw request URL into path and query string (including the leading '?', or ''). */
@@ -85,7 +95,14 @@ export function resolveApiRoute(method: string, path: string): ApiRoute | null {
     const a = /^\/([^/]+)\/?$/.exec(rest);
     const service = a?.[1] as Service | undefined;
     if (!service || !SERVICES.includes(service)) return null;
-    return { service, upstreamPath: '/v1/audit-logs', audit: true, isPublic: false, bodyLimit: MiB };
+    return {
+      service,
+      upstreamPath: '/v1/audit-logs',
+      audit: true,
+      isPublic: false,
+      bodyLimit: MiB,
+      slow: false,
+    };
   }
 
   if (!Object.hasOwn(ROUTES, first)) return null; // hasOwn: '/api/v1/constructor' must not match
@@ -95,7 +112,8 @@ export function resolveApiRoute(method: string, path: string): ApiRoute | null {
     upstreamPath: `/v1/${first}${rest}`,
     audit: false,
     isPublic: first === 'registrations' && rest === '' && method === 'POST',
-    bodyLimit: first === 'documents' ? 11 * MiB : MiB,
+    bodyLimit: UPLOAD_PREFIXES.has(first) ? 11 * MiB : MiB,
+    slow: SLOW_PREFIXES.has(first),
   };
 }
 

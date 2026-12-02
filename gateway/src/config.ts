@@ -34,6 +34,8 @@ const schema = z.object({
   SESSION_IDLE_MINUTES: z.coerce.number().positive().default(30),
   SESSION_ABSOLUTE_HOURS: z.coerce.number().positive().default(8),
   UPSTREAM_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
+  /** Upstream timeout for AI assistant calls (retrieval + LLM generation, including the service's own retries). */
+  AI_UPSTREAM_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),
   /** 'true', 'false' or a hop count; set to 1 behind a single ingress so req.ip is the client IP. */
   TRUST_PROXY: z.string().default('false'),
 });

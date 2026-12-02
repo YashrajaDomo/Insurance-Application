@@ -11,7 +11,9 @@ describe('password', () => {
     expect(passwordPolicyErrors('Short1!', 'a@b.test')).toContain('must be at least 12 characters');
     expect(passwordPolicyErrors('lowercaseonly1', 'a@b.test')).toHaveLength(1);
     expect(passwordPolicyErrors('LowerUpperOnly', 'a@b.test')).toHaveLength(1);
-    expect(passwordPolicyErrors('lower.upper@Test1', 'lower.upper@test1')).toContain('must not equal the email address');
+    expect(passwordPolicyErrors('lower.upper@Test1', 'lower.upper@test1')).toContain(
+      'must not equal the email address',
+    );
   });
 
   it('[AC-IAM-01] hashes with scrypt (stored params, per-user salt) and verifies', async () => {
@@ -42,8 +44,12 @@ describe('user status machine', () => {
     expect(removesLastActiveAdmin(admin, { role: 'agent' }, 1)).toBe(true);
     expect(removesLastActiveAdmin(admin, { status: 'suspended' }, 2)).toBe(false);
     expect(removesLastActiveAdmin(admin, { role: 'admin' }, 1)).toBe(false);
-    expect(removesLastActiveAdmin({ role: 'admin', status: 'suspended' }, { status: 'deactivated' }, 1)).toBe(false);
-    expect(removesLastActiveAdmin({ role: 'agent', status: 'active' }, { status: 'suspended' }, 1)).toBe(false);
+    expect(removesLastActiveAdmin({ role: 'admin', status: 'suspended' }, { status: 'deactivated' }, 1)).toBe(
+      false,
+    );
+    expect(removesLastActiveAdmin({ role: 'agent', status: 'active' }, { status: 'suspended' }, 1)).toBe(
+      false,
+    );
   });
 });
 

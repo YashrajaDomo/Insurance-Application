@@ -5,6 +5,7 @@ import {
   TEMPLATES,
   escapeHtml,
   formatMoney,
+  humanizeStatus,
   placeholderSyntaxError,
   renderTemplate,
 } from './templates.js';
@@ -47,5 +48,12 @@ describe('templates', () => {
   it('formats minor units', () => {
     expect(formatMoney(123456, 'USD')).toBe('USD 1234.56');
     expect(formatMoney(5, 'USD')).toBe('USD 0.05');
+  });
+});
+
+describe('humanizeStatus', () => {
+  it('[AC-NTF-01] shows status codes as words in notifications', () => {
+    expect(humanizeStatus('under_review')).toBe('under review');
+    expect(humanizeStatus('paid')).toBe('paid');
   });
 });

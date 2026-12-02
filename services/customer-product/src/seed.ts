@@ -1,6 +1,6 @@
 /**
  * Deterministic local/test seed: the three products from docs/domain-model.md#seed-data, all `active`.
- * Idempotent (insert-if-missing by id); ProductUpdated is enqueued only for rows actually inserted.
+ * Idempotent (insert-if-missing by id); publishes current snapshots so downstream projections recover.
  * Customers are not seeded here — profiles come from IdentityChanged events.
  * Standalone runner: src/seed-cli.ts (`npm run seed -w @insurance/customer-product`).
  */
@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { enqueueEvent, makeEvent, type Db, type Logger } from '@insurance/service-kit';
 import { SERVICE } from './config.js';
 import type { CoverageOption, PricingRule, ProductLine, RatingInput } from './domain/types.js';
-import { insertProduct, toSnapshot } from './products-repo.js';
+import { findProduct, insertProduct, toSnapshot } from './products-repo.js';
 
 export interface SeedProduct {
   id: string;
@@ -265,7 +265,7 @@ export async function seed(rt: { db: Db; logger: Logger; config: { NODE_ENV: str
   let inserted = 0;
   await rt.db.tx(async (tx) => {
     for (const def of SEED_PRODUCTS) {
-      const product = await insertProduct(
+      const insertedProduct = await insertProduct(
         tx,
         {
           ...def,
@@ -277,8 +277,9 @@ export async function seed(rt: { db: Db; logger: Logger; config: { NODE_ENV: str
         },
         true,
       );
-      if (!product) continue;
-      inserted++;
+      const product = insertedProduct ?? (await findProduct(tx, def.id));
+      if (!product) throw new Error(`Seed product ${def.id} could not be loaded after insert`);
+      if (insertedProduct) inserted++;
       await enqueueEvent(
         tx,
         makeEvent(

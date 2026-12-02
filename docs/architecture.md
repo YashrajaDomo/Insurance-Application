@@ -84,7 +84,7 @@ The QP⇄PB and CL⇄PB loops are asynchronous saga steps on *different* events,
 
 | Gateway prefix | Service |
 |---|---|
-| `/api/v1/registrations`, `/api/v1/users`, `/api/v1/agents`, `/api/v1/me`, `/api/v1/roles` | identity-access |
+| `/api/v1/registrations`, `/api/v1/users`, `/api/v1/agents`, `/api/v1/me`, `/api/v1/roles`, `/api/v1/security-events` | identity-access |
 | `/api/v1/customers`, `/api/v1/products` | customer-product |
 | `/api/v1/quotes`, `/api/v1/policies`, `/api/v1/underwriting-rules` | quote-policy |
 | `/api/v1/claims` | claims |
@@ -112,6 +112,7 @@ services/<name>/
     routes/             # HTTP handlers (thin), authz via AccessPolicy
     consumers.ts        # event subscriptions via consumeOnce()
     seed.ts             # deterministic local seed (refuses NODE_ENV=production)
+    seed-cli.ts         # `npm run seed` entry point (separate so the bundled service never runs it)
   test/                 # *.integration.test.ts, *.contract.test.ts
 contracts/openapi/<name>.yaml   # OpenAPI 3.1, source of truth for the HTTP API
 ```

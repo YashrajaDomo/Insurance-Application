@@ -47,8 +47,7 @@ Actions are pinned to exact release tags (for example `actions/checkout@v5.0.0`)
 2. Sign each digest with **cosign keyless** (`cosign sign --yes ghcr.io/…@sha256:…`) using the GitHub OIDC token
    (`id-token: write` only in that job) and attach the SBOM (`cosign attest --type spdxjson`).
 3. The cluster admission policy verifies the signature before pods start.
-4. Deploy by updating the image digest in `infrastructure/k8s/service.yaml` renders: canary Deployment first, then
-   the main rolling update (`infrastructure/production.md`).
+4. Deploy the signed digests to your target environment (no deployment manifests are kept in this repo).
 
 ## Rollback
 

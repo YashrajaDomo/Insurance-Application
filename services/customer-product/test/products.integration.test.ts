@@ -19,13 +19,14 @@ async function createDraft(code: string, body: Record<string, unknown> = {}) {
 }
 
 describe('seed', () => {
-  it('[AC-PRD-05] seeds the three active products once and emits ProductUpdated for each inserted row', async () => {
+  it('[AC-PRD-05] seeds active products and republishes current snapshots for projection recovery', async () => {
     const events = await h.flushEvents();
     const productEvents = events.filter((e) => e.eventType === 'ProductUpdated');
     expect(productEvents.map((e) => e.aggregateId).sort()).toEqual(SEED_PRODUCTS.map((p) => p.id).sort());
     const { seed } = await import('../src/seed.js');
     expect(await seed(h.runtime)).toBe(0);
-    expect((await h.flushEvents()).length).toBe(0);
+    const replayed = (await h.flushEvents()).filter((e) => e.eventType === 'ProductUpdated');
+    expect(replayed.map((e) => e.aggregateId).sort()).toEqual(SEED_PRODUCTS.map((p) => p.id).sort());
     const auto = await h.call('GET', `/v1/products/${AUTO!.id}`, 'carol');
     expect(auto.body).toMatchObject({
       code: 'AUTO-STD',

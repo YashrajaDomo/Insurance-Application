@@ -4,7 +4,8 @@ info:
   version: 1.0.0
   description: |
     Notifications (event-driven, email + in-app), per-user preferences, admin-managed templates and operational
-    settings, and document storage (uploads, policy PDF generation, secure downloads).
+    settings, document storage (uploads, policy PDF generation, secure downloads), the AI knowledge base
+    (PDF/DOCX/TXT ingestion into PostgreSQL + pgvector) and the retrieval-augmented AI assistant.
     All operations require a bearer access token. Cross-account reads return 404; role-forbidden operations return 403.
 servers:
   - url: http://localhost:4006
@@ -16,6 +17,8 @@ tags:
   - name: templates
   - name: settings
   - name: documents
+  - name: knowledge-base
+  - name: assistant
   - name: audit
 paths:
   /v1/notifications:
@@ -369,6 +372,258 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /v1/knowledge-base/documents:
+    get:
+      operationId: listKnowledgeBaseDocuments
+      tags: [knowledge-base]
+      summary: List knowledge-base documents the caller may read
+      description: |
+        Admins see every document. Clients see `public` documents and `client` documents of their own account;
+        agents see `public` documents and `client` documents of actively assigned clients. `internal` is admin-only.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: sort
+          in: query
+          schema:
+            { type: string, enum: [title, -title, createdAt, -createdAt, status, -status], default: title }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/KbStatus' } }
+        - { name: category, in: query, schema: { $ref: '#/components/schemas/KbCategory' } }
+        - { name: visibility, in: query, schema: { $ref: '#/components/schemas/KbVisibility' } }
+      responses:
+        '200':
+          description: Page of knowledge-base documents
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, page]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/KbDocument' } }
+                  page: { $ref: '#/components/schemas/PageMeta' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: uploadKnowledgeBaseDocument
+      tags: [knowledge-base]
+      summary: Upload a knowledge-base document (admin; PDF, DOCX or UTF-8 TXT, max 10 MiB)
+      description: |
+        The type is detected from the bytes (and the `.docx` / `.txt` extension), not the declared type. The original
+        is stored in object storage (Azure Blob Storage when configured), metadata is recorded with status
+        `uploaded`, and background indexing (extraction, chunking, embeddings, pgvector) starts. The same bytes
+        can only be uploaded once (409 with the existing document id in `errors`).
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [category, file]
+              properties:
+                title: { type: string, minLength: 1, maxLength: 200 }
+                description: { type: string, minLength: 1, maxLength: 1000 }
+                category: { $ref: '#/components/schemas/KbCategory' }
+                visibility: { $ref: '#/components/schemas/KbVisibility' }
+                ownerClientId: { type: string, format: uuid, description: Required when visibility is client }
+                file: { type: string, contentMediaType: application/octet-stream }
+      responses:
+        '201':
+          description: Stored; indexing has started
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KbDocument' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /v1/knowledge-base/documents/{id}:
+    get:
+      operationId: getKnowledgeBaseDocument
+      tags: [knowledge-base]
+      summary: Knowledge-base document metadata and indexing status
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Document
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KbDocument' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      operationId: deleteKnowledgeBaseDocument
+      tags: [knowledge-base]
+      summary: Delete a document, its chunks and vectors, and the stored original (admin)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '204': { description: Deleted }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/knowledge-base/documents/{id}/content:
+    get:
+      operationId: downloadKnowledgeBaseDocument
+      tags: [knowledge-base]
+      summary: Download the original file (attachment, nosniff)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: File content
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+            X-Content-Type-Options:
+              schema: { type: string, const: nosniff }
+          content:
+            application/pdf: {}
+            application/vnd.openxmlformats-officedocument.wordprocessingml.document: {}
+            text/plain: {}
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      operationId: replaceKnowledgeBaseDocumentContent
+      tags: [knowledge-base]
+      summary: Replace the file (admin); creates a new version and re-indexes
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, contentMediaType: application/octet-stream }
+      responses:
+        '200':
+          description: New version stored; indexing has started
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KbDocument' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
+  /v1/knowledge-base/documents/{id}/chunks:
+    get:
+      operationId: listKnowledgeBaseChunks
+      tags: [knowledge-base]
+      summary: Extracted chunks of a document, for verification (admin)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Chunks in order
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/KbChunk' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/knowledge-base/documents/{id}/reindex:
+    post:
+      operationId: reindexKnowledgeBaseDocument
+      tags: [knowledge-base]
+      summary: Re-run indexing (admin); unchanged chunk texts reuse their embeddings
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '202':
+          description: Queued for indexing
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KbDocument' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/knowledge-base/status:
+    get:
+      operationId: getKnowledgeBaseStatus
+      tags: [knowledge-base]
+      summary: Storage, model configuration and indexing counts (admin)
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Pipeline status
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KbPipelineStatus' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/assistant/ask:
+    post:
+      operationId: askAssistant
+      tags: [assistant]
+      summary: Ask the AI assistant (any role); grounded answer with sources
+      description: |
+        Retrieval runs only over documents the caller may read (the access filter is part of the vector query),
+        so other users' content never reaches the model. Without relevant context a fixed fallback answer is
+        returned and the model is not called. Informational only: nothing is changed. Answers are cached per
+        user and per knowledge-base state.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [question]
+              properties:
+                question: { type: string, minLength: 2, maxLength: 1000 }
+                history:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [role, content]
+                    properties:
+                      role: { type: string, enum: [user, assistant] }
+                      content: { type: string, maxLength: 8000 }
+                categories: { type: array, maxItems: 4, items: { $ref: '#/components/schemas/KbCategory' } }
+      responses:
+        '200':
+          description: Answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssistantAnswer' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/DependencyUnavailable' }
   /v1/audit-logs:
     get:
       operationId: listAuditLogs
@@ -456,6 +711,16 @@ components:
           schema: { $ref: '#/components/schemas/Problem' }
     PayloadTooLarge:
       description: File larger than 10 MiB
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    DependencyUnavailable:
+      description: Object storage, vector search or the AI service is unavailable
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    RateLimited:
+      description: Too many requests (including AI service rate limits)
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -631,3 +896,133 @@ components:
         outcome: { type: string, enum: [success, denied, failure] }
         correlationId: { type: string }
         details: { type: object }
+    KbCategory: { type: string, enum: [health, life, motor, general] }
+    KbVisibility: { type: string, enum: [public, internal, client] }
+    KbStatus: { type: string, enum: [uploaded, processing, indexed, failed] }
+    KbDocument:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          title,
+          category,
+          visibility,
+          fileName,
+          contentType,
+          sizeBytes,
+          sha256,
+          storageProvider,
+          version,
+          status,
+          chunkCount,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        description: { type: [string, 'null'] }
+        category: { $ref: '#/components/schemas/KbCategory' }
+        visibility: { $ref: '#/components/schemas/KbVisibility' }
+        ownerClientId: { type: [string, 'null'] }
+        fileName: { type: string }
+        contentType:
+          type: string
+          enum:
+            [
+              application/pdf,
+              application/vnd.openxmlformats-officedocument.wordprocessingml.document,
+              text/plain,
+            ]
+        sizeBytes: { type: integer }
+        sha256: { type: string, pattern: '^[a-f0-9]{64}$' }
+        storageProvider: { type: string, enum: [azure_blob, local] }
+        storageContainer: { type: [string, 'null'] }
+        version: { type: integer, minimum: 1 }
+        status: { $ref: '#/components/schemas/KbStatus' }
+        attempts: { type: integer }
+        lastError: { type: [string, 'null'] }
+        chunkCount: { type: integer }
+        extractedChars: { type: [integer, 'null'] }
+        pageCount: { type: [integer, 'null'] }
+        embeddingModel: { type: [string, 'null'] }
+        extractMs: { type: [integer, 'null'] }
+        embedMs: { type: [integer, 'null'] }
+        embeddingsReused: { type: [integer, 'null'] }
+        indexedAt: { type: [string, 'null'], format: date-time }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    KbChunk:
+      type: object
+      additionalProperties: false
+      required: [chunkIndex, content, embeddingModel, embeddingDimensions, documentVersion]
+      properties:
+        chunkIndex: { type: integer }
+        section: { type: [string, 'null'] }
+        pageStart: { type: [integer, 'null'] }
+        pageEnd: { type: [integer, 'null'] }
+        content: { type: string }
+        embeddingModel: { type: string }
+        embeddingDimensions: { type: integer }
+        documentVersion: { type: integer }
+    KbPipelineStatus:
+      type: object
+      additionalProperties: false
+      required: [storage, embedding, llm, documents, chunks]
+      properties:
+        storage:
+          type: object
+          properties:
+            provider: { type: string, enum: [azure_blob, local] }
+            location: { type: string }
+        embedding:
+          type: object
+          properties:
+            model: { type: [string, 'null'] }
+            dimensions: { type: integer }
+            configured: { type: boolean }
+            problem: { type: [string, 'null'] }
+        llm:
+          type: object
+          properties:
+            model: { type: [string, 'null'] }
+            configured: { type: boolean }
+            problem: { type: [string, 'null'] }
+        documents: { type: object, additionalProperties: { type: integer } }
+        chunks: { type: integer }
+    AssistantAnswer:
+      type: object
+      additionalProperties: false
+      required: [answer, grounded, sources, model, cached, timings]
+      properties:
+        answer: { type: string }
+        grounded: { type: boolean }
+        model: { type: [string, 'null'] }
+        cached: { type: boolean }
+        timings:
+          type: object
+          additionalProperties: false
+          required: [embedMs, retrievalMs, generationMs, totalMs]
+          properties:
+            embedMs: { type: integer }
+            retrievalMs: { type: integer }
+            generationMs: { type: integer }
+            totalMs: { type: integer }
+        sources:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [ref, documentId, title, fileName, category, score, excerpt, cited]
+            properties:
+              ref: { type: integer, minimum: 1 }
+              documentId: { type: string, format: uuid }
+              title: { type: string }
+              fileName: { type: string }
+              category: { $ref: '#/components/schemas/KbCategory' }
+              section: { type: [string, 'null'] }
+              pageStart: { type: [integer, 'null'] }
+              pageEnd: { type: [integer, 'null'] }
+              score: { type: number }
+              excerpt: { type: string }
+              cited: { type: boolean }

@@ -40,7 +40,8 @@ x-build: &build
 services:
   # ---- Infrastructure -----------------------------------------------------------------
   postgres: # one server; init.sh creates six databases, each owned by its own login role
-    image: postgres:17-alpine
+    # pgvector image = stock Postgres 17 + the vector extension (used only by the notification database).
+    image: pgvector/pgvector:0.8.1-pg17
     restart: unless-stopped
     security_opt: ['no-new-privileges:true']
     environment:
@@ -55,7 +56,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./infrastructure/postgres/init.sh:/docker-entrypoint-initdb.d/10-init.sh:ro
-    ports: ['127.0.0.1:5432:5432']
+    # No host port: services reach Postgres on the compose network (use 'docker compose exec postgres psql' to inspect).
     healthcheck:
       # TCP check: the temporary server used while init.sh runs listens on the socket only.
       test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U postgres -d postgres']
@@ -114,6 +115,8 @@ services:
       payments-billing: { condition: service_healthy }
       notification-document: { condition: service_healthy }
 
+  # customer-product publishes the seed ProductUpdated events, so it starts after their consumers
+  # (quote-policy, claims) have declared their queues; RabbitMQ drops messages no queue is bound to.
   customer-product:
     <<: *app
     build: { <<: *build, args: { WORKSPACE: services/customer-product } }
@@ -132,7 +135,10 @@ services:
         retries: 12,
         start_period: 20s,
       }
-    depends_on: *service-deps
+    depends_on:
+      <<: *service-deps
+      quote-policy: { condition: service_healthy }
+      claims: { condition: service_healthy }
 
   quote-policy:
     <<: *app
@@ -208,6 +214,16 @@ services:
       EMAIL_PROVIDER: mock
       STORAGE_DIR: /data/documents
       DISPATCHER_ENABLED: 'true'
+      # Knowledge base / AI assistant. Unset Azure values leave the feature visibly "not configured".
+      KB_INDEXER_ENABLED: 'true'
+      AZURE_STORAGE_CONNECTION_STRING: ${AZURE_STORAGE_CONNECTION_STRING:-}
+      AZURE_STORAGE_ACCOUNT_URL: ${AZURE_STORAGE_ACCOUNT_URL:-}
+      AZURE_STORAGE_CONTAINER: ${AZURE_STORAGE_CONTAINER:-insurance-documents}
+      AZURE_AI_FOUNDRY_ENDPOINT: ${AZURE_AI_FOUNDRY_ENDPOINT:-}
+      AZURE_AI_FOUNDRY_API_KEY: ${AZURE_AI_FOUNDRY_API_KEY:-}
+      AZURE_AI_FOUNDRY_MODEL_ID: ${AZURE_AI_FOUNDRY_MODEL_ID:-}
+      AZURE_AI_FOUNDRY_EMBEDDING_DEPLOYMENT: ${AZURE_AI_FOUNDRY_EMBEDDING_DEPLOYMENT:-}
+      LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT:-}
     volumes: ['documents:/data'] # the only writable path; the image prepares /data for the node user
     ports: ['127.0.0.1:4006:4006']
     healthcheck:

@@ -117,6 +117,19 @@ Status: **approved v1** (Requirements Agent output). Every test name includes th
 - **AC-DOC-03** Uploads are limited to 10 MiB, PDF/PNG/JPEG, magic bytes verified, filenames sanitised.
 - **AC-DOC-04** Document downloads set `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`.
 
+### Knowledge base & AI assistant (notification-document, gateway, frontend)
+- **AC-AI-01** The gateway routes `/api/v1/knowledge-base/*` and `/api/v1/assistant/*` to notification-document; assistant calls use the longer AI upstream timeout.
+- **AC-AI-02** An admin upload (PDF, DOCX, UTF-8 TXT) stores the original in object storage (Azure Blob Storage when configured), records metadata, and background indexing extracts text, chunks it with overlap, embeds the chunks and stores them in PostgreSQL + pgvector; the document status moves `uploaded → processing → indexed`.
+- **AC-AI-03** Unsupported, empty, spoofed (bytes ≠ type) and duplicate (same SHA-256) files are rejected.
+- **AC-AI-04** Only admins upload, replace, re-index, delete, inspect chunks and view pipeline status (403 otherwise).
+- **AC-AI-05** Retrieval only searches documents the caller may read — `public`, own `client` documents, assigned clients' documents for agents, everything for admins (`internal` = admin only) — and the filter is part of the vector query, so unauthorised text never reaches the LLM; listing/downloading others' documents returns 404.
+- **AC-AI-06** The assistant answers from the top-k chunks above a similarity threshold within a context budget, cites numbered sources, supports follow-ups and category filters, and returns a fixed fallback without calling the LLM when nothing relevant is found.
+- **AC-AI-07** Storage, extraction, embedding, vector-database and LLM failures are handled: uploads fail cleanly (503), indexing failures are recorded on the document and retried automatically when retryable, questions get 503/429 with a generic message for non-admins.
+- **AC-AI-08** Re-index and file replacement create a new version, replace chunks atomically and reuse embeddings of unchanged chunk text; delete removes the row, its chunks/vectors and the stored file, and is audited.
+- **AC-AI-09** Answers are cached per user (and per agent assignment set) and invalidated when any knowledge-base document changes.
+- **AC-AI-10** The Azure AI Foundry client uses the OpenAI-compatible v1 API with the deployment name, `api-key` auth, request timeouts, retries with backoff and `Retry-After`, embedding-dimension checks and clear "not configured" errors; secrets are never logged.
+- **AC-AI-11** The AI assistant page (all roles) sends questions with history, shows loading, answers with cited sources, errors with retry, suggested questions and a clear-conversation action; it is informational only.
+
 ### Cross-cutting
 - **AC-LST-01** All list APIs support pagination, filtering and allow-listed sorting with stable ordering and the standard page envelope.
 - **AC-ERR-01** All errors use problem+json with stable codes and a correlation ID.

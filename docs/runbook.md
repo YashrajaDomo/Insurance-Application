@@ -6,7 +6,6 @@
 |---|---|
 | Docker-free | `npm ci && npm run dev` (PGlite + in-memory bus, ports 4001–4006, gateway 8080) |
 | Compose | `node scripts/gen-dev-env.mjs && npm run up`, then `npm run smoke`; app on <http://localhost:3000>; stop: `docker compose stop`; wipe: `npm run down` |
-| Kubernetes | Render `infrastructure/k8s/service.yaml` per workload (see its header); secrets come from the secrets manager (`infrastructure/production.md`) |
 
 Seed users (`admin@insure.local`, `alice.agent@insure.local`, …) log in with `SEED_PASSWORD` from `.env`.
 
@@ -25,6 +24,23 @@ Seed users (`admin@insure.local`, `alice.agent@insure.local`, …) log in with `
 | `PAYMENT_PROVIDER` | payments-billing | `mock` locally |
 | `EMAIL_PROVIDER`, `SMTP_URL`, `STORAGE_DIR`, `DISPATCHER_ENABLED` | notification-document | `mock`/`smtp`, document directory |
 | `PUBLIC_BASE_URL`, `OIDC_INTERNAL_URL`, `*_URL` (6), `COOKIE_SECURE`, `CORS_ORIGINS`, `TRUST_PROXY` | gateway | public origin, internal URLs, cookie/CORS settings |
+| `AI_UPSTREAM_TIMEOUT_MS` | gateway | upstream timeout for `/api/v1/assistant/*` (default 120 s) |
+| `AZURE_AI_FOUNDRY_ENDPOINT`, `AZURE_AI_FOUNDRY_API_KEY`, `AZURE_AI_FOUNDRY_MODEL_ID`, `AZURE_AI_FOUNDRY_EMBEDDING_DEPLOYMENT`, `EMBEDDING_DIMENSIONS` | notification-document | Foundry resource endpoint + key, GPT-OSS 20B chat deployment, embedding deployment (1536-d) |
+| `STORAGE_PROVIDER`, `AZURE_STORAGE_CONNECTION_STRING` or `AZURE_STORAGE_ACCOUNT_URL`, `AZURE_STORAGE_CONTAINER` | notification-document | original files in a private Azure Blob container (`auto` = Azure when configured, else `STORAGE_DIR`) |
+| `KB_INDEXER_ENABLED`, `KB_CHUNK_SIZE`, `KB_CHUNK_OVERLAP`, `KB_MAX_ATTEMPTS`, `RAG_TOP_K`, `RAG_MIN_SIMILARITY`, `RAG_MAX_CONTEXT_CHARS`, `RAG_CACHE_TTL_MS`, `LLM_MAX_TOKENS`, `LLM_REASONING_EFFORT` | notification-document | ingestion and retrieval tuning |
+
+### AI knowledge base setup
+
+1. `bash scripts/kb/provision-azure.sh` — creates/reuses the private storage account + container and the
+   `text-embedding-3-small` and `gpt-5-nano` deployments (first SKU with quota: GlobalStandard, then DataZoneStandard),
+   and writes the endpoint, embedding deployment and storage connection string into `.env`. (`gpt-oss-20b` is offered
+   on the Foundry-yashraj account only with fine-tuning quotas, so a standard deployment of it is refused.)
+2. Put the Foundry key and the chat deployment name into `.env`: `AZURE_AI_FOUNDRY_API_KEY`, `AZURE_AI_FOUNDRY_MODEL_ID`.
+3. Restart the stack (`npm run dev` or `npm run up`). Admin → Knowledge base shows storage and model status.
+4. `npm run kb:generate` (sample PDFs → `docs/knowledge-base/samples/`) and `npm run kb:upload` (uploads them through
+   the gateway as the seeded admin and waits until they are indexed).
+5. `npx tsx scripts/kb/live-check.ts` — live end-to-end check against the running app: the five acceptance questions,
+   fallback, retrieval-level security (client / agent / admin-only), cache isolation and admin-only mutations.
 
 ## Troubleshooting
 
@@ -36,6 +52,8 @@ Seed users (`admin@insure.local`, `alice.agent@insure.local`, …) log in with `
 | Outbox backlog | Broker reachable? `/health/ready` of the producer; restart the pod if the relay is stuck — events are kept in the outbox, nothing is lost |
 | Payment failures | `PaymentFailureRate` alert; provider status; failed claim payouts stay `approved` and are retried from the payments DLQ |
 | Migration checksum error on start | Someone edited an applied migration. Revert that edit and add a new forward-only migration |
+| Knowledge-base document `failed` | The error is shown on the document (Admin → Knowledge base). Extraction errors are permanent (fix the file and replace it); embedding/storage errors retry 3× with backoff, then use Re-index |
+| Assistant returns 503 | Admins see the reason (missing setting, `DeploymentNotFound`, timeout). Check `/v1/knowledge-base/status` and the `ai call failed` log lines (status/kind only, never prompts or keys) |
 | Service unhealthy in compose | `docker compose logs --tail=200 <service>`; missing env ⇒ rerun `gen-dev-env.mjs` |
 
 Always quote the `x-correlation-id` from the error response when searching logs.

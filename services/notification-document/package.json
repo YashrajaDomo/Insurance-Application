@@ -7,19 +7,24 @@
     "start": "node dist/main.js",
     "dev": "tsx watch src/main.ts",
     "build": "node ../../scripts/build-service.mjs .",
-    "seed": "tsx src/seed.ts",
+    "seed": "tsx src/seed-cli.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@azure/identity": "^4.14.1",
+    "@azure/storage-blob": "^12.34.0",
+    "@fastify/multipart": "^9.2.1",
     "@insurance/service-kit": "*",
     "fastify": "^5.6.0",
     "jose": "^6.1.0",
+    "mammoth": "^1.13.0",
+    "nodemailer": "^10.6.2",
     "pino": "^9.9.0",
-    "zod": "^4.1.0",
-    "@fastify/multipart": "^9.2.1",
-    "nodemailer": "^10.6.2"
+    "unpdf": "^2.2.3",
+    "zod": "^4.1.0"
   },
   "devDependencies": {
-    "@types/nodemailer": "^7.0.2"
+    "@types/nodemailer": "^7.0.2",
+    "jszip": "^3.10.2"
   }
 }

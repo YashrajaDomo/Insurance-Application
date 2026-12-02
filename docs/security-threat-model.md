@@ -18,7 +18,7 @@ tokens and money movements · uploaded documents · audit log · secrets and enc
 | Payment provider | **T** amount tampering, **R** double charge | Amount taken from the invoice, never the client; card data never accepted (tokens only); **`Idempotency-Key`** required (same key + other body ⇒ 422); provider mocked locally |
 | Email provider | **I** PII leak, **S** spoofed mail, template injection | Templates HTML-escape placeholders; minimal content in mail; provider mocked locally; SPF/DKIM in prod |
 | CI/CD supply chain | **T** malicious dependency/action/image | Lockfile check, `npm audit`, Snyk, Trivy gate, CodeQL, gitleaks; actions pinned (Renovate → SHAs); least-privilege tokens; CODEOWNERS; images signed with **cosign** keyless and verified at admission |
-| Containers / runtime | **E** container escape, lateral movement | Non-root, read-only root FS, `cap_drop: ALL`, `no-new-privileges`, resource limits (compose + `k8s/service.yaml`); no service-account token; only the gateway is reachable from outside |
+| Containers / runtime | **E** container escape, lateral movement | Non-root, read-only root FS, `cap_drop: ALL`, `no-new-privileges`, resource limits (docker-compose.yml); no service-account token; only the gateway is reachable from outside |
 
 Cross-cutting: correlation IDs and audit records for every admin action, state transition and denial (**R**);
 secrets only from env/secrets manager, never logged (config errors print key names only).

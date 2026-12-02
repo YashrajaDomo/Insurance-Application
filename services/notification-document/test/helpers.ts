@@ -7,6 +7,8 @@ import { InMemoryBroker, makeEvent, type EventEnvelope, type Role } from '@insur
 import { createTestAuth, testEnv } from '@insurance/service-kit/testing';
 import { buildService } from '../src/app.js';
 import type { MockEmailProvider } from '../src/email.js';
+import type { AiClient } from '../src/knowledge/foundry.js';
+import type { DocumentStorage } from '../src/storage.js';
 
 export const ID = {
   admin: '00000000-0000-4000-8000-000000000001',
@@ -259,7 +261,10 @@ export const EXPECTED: Record<string, [string, boolean]> = {
   RefundCompleted: ['refund_completed', false],
 };
 
-export async function startService(extraEnv: Record<string, string> = {}) {
+export async function startService(
+  extraEnv: Record<string, string> = {},
+  seams: { ai?: AiClient; kbStorage?: (storageDir: string) => DocumentStorage } = {},
+) {
   const broker = new InMemoryBroker();
   const auth = await createTestAuth();
   const storageDir = mkdtempSync(path.join(os.tmpdir(), 'nd-docs-'));
@@ -267,6 +272,8 @@ export async function startService(extraEnv: Record<string, string> = {}) {
     env: testEnv('notification-document', { STORAGE_DIR: storageDir, ...extraEnv }),
     broker,
     verifier: auth.verifier,
+    ...(seams.ai ? { ai: seams.ai } : {}),
+    ...(seams.kbStorage ? { kbStorage: seams.kbStorage(storageDir) } : {}),
   });
   const tokens: Record<keyof typeof ID, string> = {} as Record<keyof typeof ID, string>;
   for (const u of USERS) {

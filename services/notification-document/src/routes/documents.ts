@@ -50,7 +50,7 @@ interface UploadedFile {
 }
 
 /** Reads the multipart body: text fields plus at most one file (limits are set when the plugin is registered). */
-async function readMultipart(
+export async function readMultipart(
   req: FastifyRequest,
 ): Promise<{ fields: Record<string, string>; file?: UploadedFile }> {
   if (!req.isMultipart()) throw new AppError('UNSUPPORTED_MEDIA_TYPE', 'Expected multipart/form-data');
@@ -140,7 +140,7 @@ export function registerDocumentRoutes(app: FastifyInstance, db: Db, storage: Do
       ]);
     }
 
-    const storageKey = await storage.put(file.data);
+    const storageKey = await storage.put(file.data, { contentType: file.mimetype });
     try {
       const doc = await db.tx(async (tx) => {
         const created = await insertDocument(

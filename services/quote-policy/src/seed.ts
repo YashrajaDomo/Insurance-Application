@@ -1,6 +1,5 @@
 // Deterministic local/test seed: the default underwriting rules. Idempotent (inserts only missing rows).
 // Products, users and customers arrive via events from their owning services, so they are not seeded here.
-import { pathToFileURL } from 'node:url';
 import type { Db } from '@insurance/service-kit';
 
 export const SEED_RULES = [
@@ -41,14 +40,4 @@ export async function seed(db: Db): Promise<number> {
     }
   });
   return inserted;
-}
-
-// `npm run seed`: boot the service with SEED_ON_START=true (which runs seed()) and exit.
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { buildService } = await import('./app.js');
-  if (process.env.NODE_ENV === 'production') throw new Error('Refusing to seed in production');
-  const { app, runtime } = await buildService({ env: { ...process.env, SEED_ON_START: 'true' } });
-  await app.close();
-  await runtime.db.close();
-  console.log('quote-policy seed complete');
 }

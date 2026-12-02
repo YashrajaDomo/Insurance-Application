@@ -69,7 +69,9 @@ describe('config', () => {
   const base = { OIDC_CLIENT_SECRET: 's' };
   it('[AC-IAM-02] requires OIDC_CLIENT_SECRET and never prints values', () => {
     expect(() => loadGatewayConfig({})).toThrow(/OIDC_CLIENT_SECRET/);
-    expect(() => loadGatewayConfig({ OIDC_CLIENT_SECRET: 's', PUBLIC_BASE_URL: 'not a url' })).toThrow(/PUBLIC_BASE_URL/);
+    expect(() => loadGatewayConfig({ OIDC_CLIENT_SECRET: 's', PUBLIC_BASE_URL: 'not a url' })).toThrow(
+      /PUBLIC_BASE_URL/,
+    );
   });
 
   it('[AC-IAM-02] derives defaults (issuer = public URL, insecure cookies outside production)', () => {
@@ -82,7 +84,11 @@ describe('config', () => {
   });
 
   it('[AC-IAM-02] enforces secure settings in production', () => {
-    const prod = { OIDC_CLIENT_SECRET: 'x'.repeat(32), NODE_ENV: 'production', PUBLIC_BASE_URL: 'https://app.example' };
+    const prod = {
+      OIDC_CLIENT_SECRET: 'x'.repeat(32),
+      NODE_ENV: 'production',
+      PUBLIC_BASE_URL: 'https://app.example',
+    };
     expect(loadGatewayConfig(prod).COOKIE_SECURE).toBe(true);
     expect(() => loadGatewayConfig({ ...prod, COOKIE_SECURE: 'false' })).toThrow(/COOKIE_SECURE/);
     expect(() => loadGatewayConfig({ ...prod, PUBLIC_BASE_URL: 'http://app.example' })).toThrow(/https/);

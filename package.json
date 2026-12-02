@@ -30,16 +30,20 @@
     "up": "docker compose up -d --build --wait",
     "down": "docker compose down -v --remove-orphans",
     "smoke": "node scripts/smoke.mjs",
-    "clean": "node scripts/clean.mjs"
+    "clean": "node scripts/clean.mjs",
+    "kb:generate": "node scripts/kb/generate-sample-docs.mjs",
+    "kb:upload": "tsx scripts/kb/upload-sample-docs.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",
     "@types/node": "^24.0.0",
+    "@types/pdfkit": "^0.17.7",
     "ajv": "^8.17.1",
     "ajv-formats": "^3.0.1",
     "esbuild": "^0.28.2",
     "eslint": "^9.39.0",
     "globals": "^16.0.0",
+    "pdfkit": "^0.21.0",
     "prettier": "^3.6.0",
     "tsx": "^4.20.0",
     "typescript": "~5.9.0",

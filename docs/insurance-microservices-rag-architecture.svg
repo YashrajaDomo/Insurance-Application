@@ -1,0 +1,386 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="4096" height="2304" viewBox="0 0 4096 2304" role="img" aria-labelledby="title description">
+  <title id="title">Insurance Microservices + RAG AI Assistant – Detailed Architecture</title>
+  <desc id="description">Presentation-ready target architecture for an insurance application with exactly six backend microservices and a proposed integrated RAG assistant using PostgreSQL with pgvector.</desc>
+  <defs>
+    <style>
+      text { font-family: "Segoe UI", Arial, sans-serif; fill: #14283f; }
+      .title { font-size: 50px; font-weight: 700; fill: #102a43; }
+      .subtitle { font-size: 24px; fill: #52677d; }
+      .layer { font-size: 20px; font-weight: 700; letter-spacing: 1.4px; fill: #47708f; }
+      .section { font-size: 28px; font-weight: 700; fill: #102a43; }
+      .service-title { font-size: 24px; font-weight: 700; fill: #15385b; }
+      .body { font-size: 20px; fill: #334e68; }
+      .small { font-size: 18px; fill: #52677d; }
+      .micro { font-size: 16px; fill: #52677d; }
+      .strong { font-weight: 700; fill: #173b5e; }
+      .white { fill: #ffffff; }
+      .teal { fill: #087f8c; }
+      .blue { fill: #1d5d91; }
+      .panel { fill: #ffffff; stroke: #d7e1eb; stroke-width: 2; }
+      .service { fill: #ffffff; stroke: #bad0e2; stroke-width: 2; }
+      .db { fill: #edf5fa; stroke: #8db4cc; stroke-width: 2; }
+      .chip { fill: #f1f6fa; stroke: #d3e0e9; stroke-width: 1.5; }
+      .node { fill: #f5f9fc; stroke: #cad9e5; stroke-width: 1.5; }
+      .arrow { fill: none; stroke: #286994; stroke-width: 4; marker-end: url(#arrowBlue); }
+      .event-arrow { fill: none; stroke: #13868a; stroke-width: 3; stroke-dasharray: 9 8; marker-end: url(#arrowTeal); }
+      .thin-arrow { fill: none; stroke: #718aa0; stroke-width: 2.5; marker-end: url(#arrowGray); }
+      .divider { stroke: #d7e1eb; stroke-width: 2; }
+      .step-label { font-size: 16px; font-weight: 600; fill: #244661; }
+      .step-num { font-size: 15px; font-weight: 700; fill: #ffffff; }
+      .bullet { font-size: 18px; fill: #334e68; }
+    </style>
+    <marker id="arrowBlue" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto">
+      <path d="M1,1 L11,6 L1,11 Z" fill="#286994"/>
+    </marker>
+    <marker id="arrowTeal" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto">
+      <path d="M1,1 L11,6 L1,11 Z" fill="#13868a"/>
+    </marker>
+    <marker id="arrowGray" markerWidth="11" markerHeight="11" refX="9" refY="5.5" orient="auto">
+      <path d="M1,1 L10,5.5 L1,10 Z" fill="#718aa0"/>
+    </marker>
+    <linearGradient id="ragWash" x1="0" x2="1" y1="0" y2="1">
+      <stop offset="0" stop-color="#f0fbfb"/>
+      <stop offset="1" stop-color="#edf5fb"/>
+    </linearGradient>
+    <linearGradient id="vectorWash" x1="0" x2="1">
+      <stop offset="0" stop-color="#e6f4f7"/>
+      <stop offset="1" stop-color="#e8f0fa"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="4096" height="2304" fill="#f5f8fb"/>
+  <rect x="0" y="0" width="4096" height="145" fill="#ffffff"/>
+  <path d="M0 144 H4096" stroke="#dce6ee" stroke-width="2"/>
+  <text x="64" y="70" class="title">Insurance Microservices + RAG AI Assistant – Detailed Architecture</text>
+  <text x="68" y="116" class="subtitle">Target architecture • Six existing backend services • RAG / pgvector shown as a proposed integrated capability</text>
+  <rect x="3285" y="34" width="748" height="78" rx="18" fill="#fff5e8" stroke="#e9c18c" stroke-width="2"/>
+  <text x="3310" y="67" font-size="18" font-weight="700" fill="#8b5417">PROPOSED AI EXTENSION</text>
+  <text x="3310" y="94" font-size="16" fill="#765d3b">Current repository does not yet implement RAG or pgvector.</text>
+
+  <!-- Layer 1: roles and frontend -->
+  <rect x="50" y="164" width="3996" height="222" rx="20" class="panel"/>
+  <text x="78" y="198" class="layer">01 · USERS &amp; FRONTEND</text>
+  <text x="82" y="239" font-size="18" font-weight="700" fill="#52677d">USER ROLES</text>
+  <rect x="80" y="255" width="190" height="82" rx="14" fill="#edf4fb" stroke="#bdd0e2" stroke-width="2"/>
+  <text x="175" y="305" text-anchor="middle" class="service-title">Admin</text>
+  <rect x="285" y="255" width="190" height="82" rx="14" fill="#edf4fb" stroke="#bdd0e2" stroke-width="2"/>
+  <text x="380" y="305" text-anchor="middle" class="service-title">Agent</text>
+  <rect x="490" y="255" width="190" height="82" rx="14" fill="#edf4fb" stroke="#bdd0e2" stroke-width="2"/>
+  <text x="585" y="305" text-anchor="middle" class="service-title">Client</text>
+  <path d="M690 296 H760" class="arrow"/>
+  <rect x="775" y="205" width="3240" height="154" rx="18" fill="#f9fcfe" stroke="#a9c5d9" stroke-width="2"/>
+  <text x="805" y="242" class="section">React + TypeScript Frontend</text>
+  <text x="805" y="281" class="small">Role-aware single-page application · responsive dashboards · session-based access</text>
+  <rect x="805" y="300" width="420" height="42" rx="12" class="chip"/>
+  <text x="1015" y="328" text-anchor="middle" class="small strong">Admin Dashboard</text>
+  <rect x="1240" y="300" width="420" height="42" rx="12" class="chip"/>
+  <text x="1450" y="328" text-anchor="middle" class="small strong">Agent Dashboard</text>
+  <rect x="1675" y="300" width="420" height="42" rx="12" class="chip"/>
+  <text x="1885" y="328" text-anchor="middle" class="small strong">Client Dashboard</text>
+  <rect x="2110" y="300" width="500" height="42" rx="12" fill="#e7f6f5" stroke="#abd7d3" stroke-width="1.5"/>
+  <text x="2360" y="328" text-anchor="middle" class="small strong">AI Insurance Assistant</text>
+  <rect x="2625" y="300" width="720" height="42" rx="12" fill="#e7f6f5" stroke="#abd7d3" stroke-width="1.5"/>
+  <text x="2985" y="328" text-anchor="middle" class="small strong">Knowledge Base / Document Management</text>
+  <rect x="3360" y="300" width="625" height="42" rx="12" class="chip"/>
+  <text x="3672" y="328" text-anchor="middle" class="small strong">Policies · Claims · Billing · Notifications</text>
+
+  <!-- Layer 2: gateway -->
+  <path d="M2395 387 V410" class="arrow"/>
+  <rect x="50" y="415" width="3996" height="132" rx="20" fill="#eaf2f8" stroke="#9bb9cf" stroke-width="2"/>
+  <text x="78" y="449" class="layer">02 · API GATEWAY · INFRASTRUCTURE</text>
+  <text x="78" y="499" class="section">API Gateway</text>
+  <text x="352" y="499" class="small">Single trusted entry point · routes API requests to the six backend services</text>
+  <rect x="1460" y="463" width="385" height="48" rx="12" class="panel"/>
+  <text x="1652" y="494" text-anchor="middle" class="small strong">Authentication</text>
+  <rect x="1860" y="463" width="385" height="48" rx="12" class="panel"/>
+  <text x="2052" y="494" text-anchor="middle" class="small strong">Authorization</text>
+  <rect x="2260" y="463" width="385" height="48" rx="12" class="panel"/>
+  <text x="2452" y="494" text-anchor="middle" class="small strong">Request Routing</text>
+  <rect x="2660" y="463" width="385" height="48" rx="12" class="panel"/>
+  <text x="2852" y="494" text-anchor="middle" class="small strong">Rate Limiting</text>
+  <rect x="3060" y="463" width="385" height="48" rx="12" class="panel"/>
+  <text x="3252" y="494" text-anchor="middle" class="small strong">Request Validation</text>
+  <rect x="3460" y="463" width="525" height="48" rx="12" class="panel"/>
+  <text x="3722" y="494" text-anchor="middle" class="small strong">Correlation ID</text>
+
+  <!-- Layer 3: six services and their own databases -->
+  <path d="M2395 548 V566" class="arrow"/>
+  <rect x="50" y="570" width="3996" height="354" rx="22" fill="#f1f6fa" stroke="#b9cad8" stroke-width="2"/>
+  <text x="78" y="607" class="layer">03 · INSURANCE MICROSERVICES — EXACTLY 6 BACKEND SERVICES</text>
+  <text x="3195" y="607" text-anchor="end" class="small strong">Database-per-Service · no cross-service database access</text>
+
+  <rect x="72" y="624" width="642" height="278" rx="16" class="service"/>
+  <rect x="72" y="624" width="642" height="10" rx="5" fill="#286994"/>
+  <text x="96" y="672" class="service-title">1 · Identity &amp; Access Service</text>
+  <text x="96" y="711" class="small">Users · credentials · roles · account status</text>
+  <text x="96" y="741" class="small">OIDC / PKCE · assignments · security events</text>
+  <rect x="92" y="782" width="602" height="88" rx="12" class="db"/>
+  <text x="116" y="818" class="small strong">Identity DB</text>
+  <text x="116" y="847" class="micro">Owned and accessed only by this service</text>
+
+  <rect x="734" y="624" width="642" height="278" rx="16" class="service"/>
+  <rect x="734" y="624" width="642" height="10" rx="5" fill="#286994"/>
+  <text x="758" y="672" class="service-title">2 · Customer &amp; Product Service</text>
+  <text x="758" y="711" class="small">Customer profiles · products · coverages</text>
+  <text x="758" y="741" class="small">Pricing rules · agent/client read model</text>
+  <rect x="754" y="782" width="602" height="88" rx="12" class="db"/>
+  <text x="778" y="818" class="small strong">Customer/Product DB</text>
+  <text x="778" y="847" class="micro">Owned and accessed only by this service</text>
+
+  <rect x="1396" y="624" width="642" height="278" rx="16" class="service"/>
+  <rect x="1396" y="624" width="642" height="10" rx="5" fill="#286994"/>
+  <text x="1420" y="672" class="service-title">3 · Quote &amp; Policy Service</text>
+  <text x="1420" y="711" class="small">Quotes · deterministic premium calculations</text>
+  <text x="1420" y="741" class="small">Underwriting · policy lifecycle</text>
+  <rect x="1416" y="782" width="602" height="88" rx="12" class="db"/>
+  <text x="1440" y="818" class="small strong">Quote/Policy DB</text>
+  <text x="1440" y="847" class="micro">Owned and accessed only by this service</text>
+
+  <rect x="2058" y="624" width="642" height="278" rx="16" class="service"/>
+  <rect x="2058" y="624" width="642" height="10" rx="5" fill="#286994"/>
+  <text x="2082" y="672" class="service-title">4 · Claims Service</text>
+  <text x="2082" y="711" class="small">Claim intake · evidence references</text>
+  <text x="2082" y="741" class="small">Assessor assignment · decisions · history</text>
+  <rect x="2078" y="782" width="602" height="88" rx="12" class="db"/>
+  <text x="2102" y="818" class="small strong">Claims DB</text>
+  <text x="2102" y="847" class="micro">Owned and accessed only by this service</text>
+
+  <rect x="2720" y="624" width="642" height="278" rx="16" class="service"/>
+  <rect x="2720" y="624" width="642" height="10" rx="5" fill="#286994"/>
+  <text x="2744" y="672" class="service-title">5 · Payments &amp; Billing Service</text>
+  <text x="2744" y="711" class="small">Invoices · premium collection · payouts</text>
+  <text x="2744" y="741" class="small">Refunds · idempotency · provider adapter</text>
+  <rect x="2740" y="782" width="602" height="88" rx="12" class="db"/>
+  <text x="2764" y="818" class="small strong">Payments DB</text>
+  <text x="2764" y="847" class="micro">Owned and accessed only by this service</text>
+
+  <rect x="3382" y="624" width="642" height="278" rx="16" class="service"/>
+  <rect x="3382" y="624" width="642" height="10" rx="5" fill="#286994"/>
+  <text x="3406" y="672" class="service-title">6 · Notification &amp; Document Service</text>
+  <text x="3406" y="711" class="small">Notifications · preferences · templates</text>
+  <text x="3406" y="741" class="small">Document metadata · storage · retrieval</text>
+  <rect x="3402" y="782" width="602" height="88" rx="12" class="db"/>
+  <text x="3426" y="818" class="small strong">Notification/Document DB</text>
+  <text x="3426" y="847" class="micro">Owned and accessed only by this service</text>
+
+  <!-- Layer 4: event infrastructure -->
+  <rect x="50" y="938" width="3996" height="88" rx="18" fill="#e8f6f4" stroke="#9acdc5" stroke-width="2"/>
+  <rect x="72" y="956" width="550" height="52" rx="13" fill="#087f8c"/>
+  <text x="347" y="991" text-anchor="middle" font-size="24" font-weight="700" class="white">RabbitMQ / Event Bus</text>
+  <text x="652" y="973" class="small strong">State-changing events · asynchronous publish/subscribe · no synchronous service-to-service calls</text>
+  <text x="652" y="1003" class="micro">Outbox Pattern  ·  Retry  ·  Dead Letter Queue (DLQ)  ·  Idempotent Consumers  ·  Event Schemas</text>
+  <rect x="3400" y="956" width="604" height="52" rx="13" fill="#fff7e9" stroke="#e8c994" stroke-width="1.5"/>
+  <text x="3702" y="979" text-anchor="middle" font-size="16" font-weight="700" fill="#875411">INFRASTRUCTURE</text>
+  <text x="3702" y="999" text-anchor="middle" font-size="15" fill="#765d3b">NOT a Microservice</text>
+
+  <!-- Layers 5-8: KB, RAG, vector database, models -->
+  <rect x="50" y="1044" width="918" height="390" rx="20" class="panel"/>
+  <text x="76" y="1080" class="layer">05 · DOCUMENT / KNOWLEDGE BASE</text>
+  <text x="76" y="1120" class="section">Admin Knowledge Base</text>
+  <rect x="76" y="1140" width="242" height="56" rx="12" class="chip"/>
+  <text x="197" y="1175" text-anchor="middle" class="small strong">Admin Upload</text>
+  <path d="M322 1168 H358" class="thin-arrow"/>
+  <rect x="368" y="1140" width="242" height="56" rx="12" class="chip"/>
+  <text x="489" y="1175" text-anchor="middle" class="small strong">Document Storage</text>
+  <path d="M614 1168 H650" class="thin-arrow"/>
+  <rect x="660" y="1140" width="278" height="56" rx="12" class="chip"/>
+  <text x="799" y="1175" text-anchor="middle" class="small strong">Document Processing</text>
+  <text x="78" y="1227" class="small"><tspan class="strong">Supported:</tspan> PDF · TXT · DOCX</text>
+  <text x="78" y="1261" class="micro strong">DOCUMENT METADATA</text>
+  <text x="78" y="1290" class="micro">documentId · documentType · customerId · policyId</text>
+  <text x="78" y="1317" class="micro">productId · accessScope · contentHash · indexingStatus</text>
+  <rect x="76" y="1350" width="862" height="56" rx="12" fill="#eef6fb" stroke="#d0e0eb" stroke-width="1.5"/>
+  <text x="94" y="1374" class="micro strong">DOCUMENT OWNERSHIP</text>
+  <text x="94" y="1397" class="micro">Notification &amp; Document Service owns files and document metadata.</text>
+
+  <rect x="986" y="1044" width="2175" height="390" rx="20" fill="url(#ragWash)" stroke="#82bbb8" stroke-width="2.5"/>
+  <text x="1012" y="1080" class="layer">06 · INTEGRATED RAG ENGINE</text>
+  <rect x="2715" y="1057" width="414" height="38" rx="11" fill="#fff4e4" stroke="#e6c38d" stroke-width="1.5"/>
+  <text x="2922" y="1083" text-anchor="middle" font-size="16" font-weight="700" fill="#89551a">NOT a 7th Microservice</text>
+  <text x="1012" y="1118" class="small">Integrated application capability invoked through the existing gateway/backend; authorized retrieval only.</text>
+  <rect x="1012" y="1137" width="328" height="60" rx="12" class="node"/>
+  <text x="1176" y="1174" text-anchor="middle" class="small strong">Document Ingestion</text>
+  <path d="M1344 1167 H1360" class="thin-arrow"/>
+  <rect x="1370" y="1137" width="328" height="60" rx="12" class="node"/>
+  <text x="1534" y="1174" text-anchor="middle" class="small strong">Text Extraction</text>
+  <path d="M1702 1167 H1718" class="thin-arrow"/>
+  <rect x="1728" y="1137" width="328" height="60" rx="12" class="node"/>
+  <text x="1892" y="1174" text-anchor="middle" class="small strong">Text Cleaning</text>
+  <path d="M2060 1167 H2076" class="thin-arrow"/>
+  <rect x="2086" y="1137" width="328" height="60" rx="12" class="node"/>
+  <text x="2250" y="1174" text-anchor="middle" class="small strong">Chunking</text>
+  <path d="M2418 1167 H2434" class="thin-arrow"/>
+  <rect x="2444" y="1137" width="328" height="60" rx="12" class="node"/>
+  <text x="2608" y="1174" text-anchor="middle" class="small strong">Embedding Generation</text>
+  <path d="M2776 1167 H2792" class="thin-arrow"/>
+  <rect x="2802" y="1137" width="328" height="60" rx="12" class="node"/>
+  <text x="2966" y="1174" text-anchor="middle" class="small strong">Metadata Storage</text>
+  <path d="M2966 1200 V1215 H1176 V1225" class="thin-arrow"/>
+  <rect x="1012" y="1225" width="382" height="58" rx="12" class="node"/>
+  <text x="1203" y="1261" text-anchor="middle" class="small strong">Vector Indexing</text>
+  <path d="M1398 1254 H1414" class="thin-arrow"/>
+  <rect x="1424" y="1225" width="382" height="58" rx="12" class="node"/>
+  <text x="1615" y="1261" text-anchor="middle" class="small strong">Semantic Retrieval</text>
+  <path d="M1810 1254 H1826" class="thin-arrow"/>
+  <rect x="1836" y="1225" width="382" height="58" rx="12" fill="#fff1e8" stroke="#e7b08d" stroke-width="2"/>
+  <text x="2027" y="1261" text-anchor="middle" font-size="18" font-weight="700" fill="#8e4a1f">Authorization Filtering</text>
+  <path d="M2222 1254 H2238" class="thin-arrow"/>
+  <rect x="2248" y="1225" width="382" height="58" rx="12" class="node"/>
+  <text x="2439" y="1261" text-anchor="middle" class="small strong">Context Construction</text>
+  <path d="M2634 1254 H2650" class="thin-arrow"/>
+  <rect x="2660" y="1225" width="470" height="58" rx="12" class="node"/>
+  <text x="2895" y="1261" text-anchor="middle" class="small strong">LLM Orchestration</text>
+  <rect x="1012" y="1301" width="2118" height="111" rx="15" fill="url(#vectorWash)" stroke="#5795b2" stroke-width="2.5"/>
+  <text x="1036" y="1336" font-size="24" font-weight="700" fill="#164c70">Selected Vector DB = PostgreSQL + pgvector</text>
+  <rect x="2637" y="1312" width="469" height="34" rx="10" fill="#1d5d91"/>
+  <text x="2872" y="1336" text-anchor="middle" font-size="16" font-weight="700" class="white">VECTOR DATABASE</text>
+  <text x="1036" y="1370" class="micro">Document Metadata  ·  Document Chunks  ·  Embeddings / Vectors  ·  Access Metadata</text>
+  <text x="1036" y="1397" class="micro">Content Hash  ·  Document Relationships  ·  customer / policy / product scope</text>
+
+  <rect x="3179" y="1044" width="867" height="390" rx="20" class="panel"/>
+  <text x="3204" y="1080" class="layer">08 · AI MODELS</text>
+  <rect x="3204" y="1100" width="366" height="68" rx="14" fill="#eef5fb" stroke="#a8c2d6" stroke-width="2"/>
+  <text x="3387" y="1143" text-anchor="middle" class="service-title">Embedding Model</text>
+  <rect x="3690" y="1100" width="326" height="68" rx="14" fill="#eef5fb" stroke="#a8c2d6" stroke-width="2"/>
+  <text x="3853" y="1143" text-anchor="middle" class="service-title">LLM</text>
+  <text x="3205" y="1202" class="micro strong">INGESTION</text>
+  <text x="3205" y="1228" class="micro">Documents → Embedding Model</text>
+  <text x="3205" y="1253" class="micro">→ Vector Embeddings → PostgreSQL + pgvector</text>
+  <text x="3205" y="1291" class="micro strong">QUESTION / RETRIEVAL</text>
+  <text x="3205" y="1317" class="micro">User Question → Embedding Model → Query Vector</text>
+  <text x="3205" y="1342" class="micro">→ Similarity Search → Authorization Filter</text>
+  <text x="3205" y="1377" class="micro strong">ANSWER</text>
+  <text x="3205" y="1403" class="micro">Retrieved Chunks → Context → LLM → Grounded Answer</text>
+
+  <!-- Flow A: administrator document ingestion -->
+  <text x="60" y="1474" class="layer">FLOW A · ADMIN DOCUMENT INGESTION</text>
+  <g>
+    <rect x="56" y="1490" width="278" height="94" rx="12" class="node"/><circle cx="80" cy="1514" r="15" fill="#286994"/><text x="80" y="1519" text-anchor="middle" class="step-num">1</text><text x="195" y="1540" text-anchor="middle" class="step-label">Admin Login</text>
+    <path d="M336 1537 H346" class="thin-arrow"/>
+    <rect x="351" y="1490" width="278" height="94" rx="12" class="node"/><circle cx="375" cy="1514" r="15" fill="#286994"/><text x="375" y="1519" text-anchor="middle" class="step-num">2</text><text x="490" y="1532" text-anchor="middle" class="step-label"><tspan x="490">React Admin</tspan><tspan x="490" dy="21">Dashboard</tspan></text>
+    <path d="M631 1537 H641" class="thin-arrow"/>
+    <rect x="646" y="1490" width="278" height="94" rx="12" class="node"/><circle cx="670" cy="1514" r="15" fill="#286994"/><text x="670" y="1519" text-anchor="middle" class="step-num">3</text><text x="785" y="1540" text-anchor="middle" class="step-label">Knowledge Base</text>
+    <path d="M926 1537 H936" class="thin-arrow"/>
+    <rect x="941" y="1490" width="278" height="94" rx="12" class="node"/><circle cx="965" cy="1514" r="15" fill="#286994"/><text x="965" y="1519" text-anchor="middle" class="step-num">4</text><text x="1080" y="1532" text-anchor="middle" class="step-label"><tspan x="1080">Upload Insurance</tspan><tspan x="1080" dy="21">PDF</tspan></text>
+    <path d="M1221 1537 H1231" class="thin-arrow"/>
+    <rect x="1236" y="1490" width="278" height="94" rx="12" class="node"/><circle cx="1260" cy="1514" r="15" fill="#286994"/><text x="1260" y="1519" text-anchor="middle" class="step-num">5</text><text x="1375" y="1540" text-anchor="middle" class="step-label">API Gateway</text>
+    <path d="M1516 1537 H1526" class="thin-arrow"/>
+    <rect x="1531" y="1490" width="278" height="94" rx="12" class="node"/><circle cx="1555" cy="1514" r="15" fill="#286994"/><text x="1555" y="1519" text-anchor="middle" class="step-num">6</text><text x="1670" y="1525" text-anchor="middle" class="step-label"><tspan x="1670">Notification &amp;</tspan><tspan x="1670" dy="21">Document Service</tspan></text>
+    <path d="M1811 1537 H1821" class="thin-arrow"/>
+    <rect x="1826" y="1490" width="278" height="94" rx="12" class="node"/><circle cx="1850" cy="1514" r="15" fill="#286994"/><text x="1850" y="1519" text-anchor="middle" class="step-num">7</text><text x="1965" y="1540" text-anchor="middle" class="step-label">Document Storage</text>
+    <path d="M2106 1537 H2116" class="thin-arrow"/>
+    <rect x="2121" y="1490" width="278" height="94" rx="12" class="node"/><circle cx="2145" cy="1514" r="15" fill="#286994"/><text x="2145" y="1519" text-anchor="middle" class="step-num">8</text><text x="2260" y="1540" text-anchor="middle" class="step-label">Text Extraction</text>
+    <path d="M2401 1537 H2411" class="thin-arrow"/>
+    <rect x="2416" y="1490" width="278" height="94" rx="12" class="node"/><circle cx="2440" cy="1514" r="15" fill="#286994"/><text x="2440" y="1519" text-anchor="middle" class="step-num">9</text><text x="2555" y="1540" text-anchor="middle" class="step-label">Chunking</text>
+    <path d="M2696 1537 H2706" class="thin-arrow"/>
+    <rect x="2711" y="1490" width="278" height="94" rx="12" class="node"/><circle cx="2735" cy="1514" r="15" fill="#286994"/><text x="2735" y="1519" text-anchor="middle" class="step-num">10</text><text x="2850" y="1540" text-anchor="middle" class="step-label">Embedding Generation</text>
+    <path d="M2991 1537 H3001" class="thin-arrow"/>
+    <rect x="3006" y="1490" width="278" height="94" rx="12" class="node"/><circle cx="3030" cy="1514" r="15" fill="#286994"/><text x="3030" y="1519" text-anchor="middle" class="step-num">11</text><text x="3145" y="1532" text-anchor="middle" class="step-label"><tspan x="3145">PostgreSQL +</tspan><tspan x="3145" dy="21">pgvector</tspan></text>
+    <path d="M3286 1537 H3296" class="thin-arrow"/>
+    <rect x="3301" y="1490" width="278" height="94" rx="12" class="node"/><circle cx="3325" cy="1514" r="15" fill="#286994"/><text x="3325" y="1519" text-anchor="middle" class="step-num">12</text><text x="3440" y="1540" text-anchor="middle" class="step-label">Indexing Complete</text>
+    <path d="M3581 1537 H3591" class="thin-arrow"/>
+    <rect x="3596" y="1490" width="278" height="94" rx="12" class="node"/><circle cx="3620" cy="1514" r="15" fill="#286994"/><text x="3620" y="1519" text-anchor="middle" class="step-num">13</text><text x="3735" y="1520" text-anchor="middle" class="step-label"><tspan x="3735">Document available</tspan><tspan x="3735" dy="20">for authorized RAG</tspan><tspan x="3735" dy="20">retrieval</tspan></text>
+  </g>
+
+  <!-- Flow B: client RAG question answering -->
+  <text x="60" y="1622" class="layer">FLOW B · CLIENT AI ASSISTANT / RAG</text>
+  <rect x="770" y="1598" width="2556" height="36" rx="10" fill="#fff0e8" stroke="#e5b096" stroke-width="1.5"/>
+  <text x="2048" y="1623" text-anchor="middle" font-size="18" font-weight="700" fill="#8c4722">Authorization happens BEFORE retrieved context is sent to the LLM.</text>
+  <g>
+    <rect x="55" y="1647" width="268" height="96" rx="12" class="node"/><circle cx="78" cy="1671" r="15" fill="#087f8c"/><text x="78" y="1676" text-anchor="middle" class="step-num">1</text><text x="166" y="1699" text-anchor="middle" class="step-label">Client Login</text>
+    <path d="M325 1695 H333" class="thin-arrow"/>
+    <rect x="338" y="1647" width="268" height="96" rx="12" class="node"/><circle cx="361" cy="1671" r="15" fill="#087f8c"/><text x="361" y="1676" text-anchor="middle" class="step-num">2</text><text x="472" y="1687" text-anchor="middle" class="step-label"><tspan x="472">React AI</tspan><tspan x="472" dy="21">Assistant</tspan></text>
+    <path d="M610 1695 H618" class="thin-arrow"/>
+    <rect x="623" y="1647" width="268" height="96" rx="12" class="node"/><circle cx="646" cy="1671" r="15" fill="#087f8c"/><text x="646" y="1676" text-anchor="middle" class="step-num">3</text><text x="757" y="1699" text-anchor="middle" class="step-label">API Gateway</text>
+    <path d="M895 1695 H903" class="thin-arrow"/>
+    <rect x="908" y="1647" width="268" height="96" rx="12" class="node"/><circle cx="931" cy="1671" r="15" fill="#087f8c"/><text x="931" y="1676" text-anchor="middle" class="step-num">4</text><text x="1042" y="1687" text-anchor="middle" class="step-label"><tspan x="1042">Authentication &amp;</tspan><tspan x="1042" dy="21">Authorization</tspan></text>
+    <path d="M1180 1695 H1188" class="thin-arrow"/>
+    <rect x="1193" y="1647" width="268" height="96" rx="12" class="node"/><circle cx="1216" cy="1671" r="15" fill="#087f8c"/><text x="1216" y="1676" text-anchor="middle" class="step-num">5</text><text x="1327" y="1699" text-anchor="middle" class="step-label">User Question</text>
+    <path d="M1465 1695 H1473" class="thin-arrow"/>
+    <rect x="1478" y="1647" width="268" height="96" rx="12" class="node"/><circle cx="1501" cy="1671" r="15" fill="#087f8c"/><text x="1501" y="1676" text-anchor="middle" class="step-num">6</text><text x="1612" y="1687" text-anchor="middle" class="step-label"><tspan x="1612">Query</tspan><tspan x="1612" dy="21">Embedding</tspan></text>
+    <path d="M1750 1695 H1758" class="thin-arrow"/>
+    <rect x="1763" y="1647" width="268" height="96" rx="12" class="node"/><circle cx="1786" cy="1671" r="15" fill="#087f8c"/><text x="1786" y="1676" text-anchor="middle" class="step-num">7</text><text x="1897" y="1687" text-anchor="middle" class="step-label"><tspan x="1897">pgvector</tspan><tspan x="1897" dy="21">Similarity Search</tspan></text>
+    <path d="M2035 1695 H2043" class="thin-arrow"/>
+    <rect x="2048" y="1647" width="268" height="96" rx="12" fill="#fff0e8" stroke="#e5a181" stroke-width="2"/><circle cx="2071" cy="1671" r="15" fill="#c75c2b"/><text x="2071" y="1676" text-anchor="middle" class="step-num">8</text><text x="2182" y="1679" text-anchor="middle" class="step-label"><tspan x="2182">Metadata + RBAC +</tspan><tspan x="2182" dy="21">Ownership Filtering</tspan></text>
+    <path d="M2320 1695 H2328" class="thin-arrow"/>
+    <rect x="2333" y="1647" width="268" height="96" rx="12" class="node"/><circle cx="2356" cy="1671" r="15" fill="#087f8c"/><text x="2356" y="1676" text-anchor="middle" class="step-num">9</text><text x="2467" y="1679" text-anchor="middle" class="step-label"><tspan x="2467">Retrieve Top-K</tspan><tspan x="2467" dy="21">Relevant Chunks</tspan></text>
+    <path d="M2605 1695 H2613" class="thin-arrow"/>
+    <rect x="2618" y="1647" width="268" height="96" rx="12" class="node"/><circle cx="2641" cy="1671" r="15" fill="#087f8c"/><text x="2641" y="1676" text-anchor="middle" class="step-num">10</text><text x="2752" y="1679" text-anchor="middle" class="step-label"><tspan x="2752">Context</tspan><tspan x="2752" dy="21">Construction</tspan></text>
+    <path d="M2890 1695 H2898" class="thin-arrow"/>
+    <rect x="2903" y="1647" width="268" height="96" rx="12" class="node"/><circle cx="2926" cy="1671" r="15" fill="#087f8c"/><text x="2926" y="1676" text-anchor="middle" class="step-num">11</text><text x="3037" y="1699" text-anchor="middle" class="step-label">LLM</text>
+    <path d="M3175 1695 H3183" class="thin-arrow"/>
+    <rect x="3188" y="1647" width="268" height="96" rx="12" class="node"/><circle cx="3211" cy="1671" r="15" fill="#087f8c"/><text x="3211" y="1676" text-anchor="middle" class="step-num">12</text><text x="3322" y="1699" text-anchor="middle" class="step-label">Grounded Answer</text>
+    <path d="M3460 1695 H3468" class="thin-arrow"/>
+    <rect x="3473" y="1647" width="268" height="96" rx="12" class="node"/><circle cx="3496" cy="1671" r="15" fill="#087f8c"/><text x="3496" y="1676" text-anchor="middle" class="step-num">13</text><text x="3607" y="1699" text-anchor="middle" class="step-label">Source Documents</text>
+    <path d="M3745 1695 H3753" class="thin-arrow"/>
+    <rect x="3758" y="1647" width="268" height="96" rx="12" class="node"/><circle cx="3781" cy="1671" r="15" fill="#087f8c"/><text x="3781" y="1676" text-anchor="middle" class="step-num">14</text><text x="3892" y="1699" text-anchor="middle" class="step-label">Response to Client</text>
+  </g>
+
+  <!-- Security, AI scope, architecture rules and operations -->
+  <rect x="50" y="1780" width="982" height="480" rx="20" class="panel"/>
+  <rect x="50" y="1780" width="982" height="10" rx="5" fill="#c75c2b"/>
+  <text x="76" y="1825" class="section">Security Architecture</text>
+  <text x="76" y="1860" class="micro strong">CROSS-CUTTING CONTROLS</text>
+  <text x="76" y="1889" class="bullet">OIDC / OAuth2 · RBAC · HTTPS/TLS</text>
+  <text x="76" y="1917" class="bullet">Ownership checks · Customer isolation</text>
+  <text x="76" y="1945" class="bullet">Policy/Claim authorization · Input validation</text>
+  <text x="76" y="1973" class="bullet">Rate limiting · Secrets management · Audit logging</text>
+  <path d="M76 1990 H1005" class="divider"/>
+  <text x="76" y="2020" class="micro strong">DOCUMENT ACCESS SCOPE</text>
+  <text x="76" y="2050" class="bullet"><tspan font-weight="700">Client →</tspan> Public + Own Documents Only</text>
+  <text x="76" y="2080" class="bullet"><tspan font-weight="700">Agent →</tspan> Public + Assigned Client Documents Only</text>
+  <text x="76" y="2110" class="bullet"><tspan font-weight="700">Admin →</tspan> Authorized Organizational + Customer Documents</text>
+  <rect x="76" y="2131" width="930" height="68" rx="13" fill="#fff0e8" stroke="#e5a181" stroke-width="2"/>
+  <text x="541" y="2174" text-anchor="middle" font-size="22" font-weight="700" fill="#9b4424">NO CROSS-CUSTOMER DATA LEAKAGE</text>
+
+  <rect x="1048" y="1780" width="982" height="480" rx="20" class="panel"/>
+  <rect x="1048" y="1780" width="982" height="10" rx="5" fill="#087f8c"/>
+  <text x="1074" y="1825" class="section">AI Assistant Guardrails</text>
+  <text x="1074" y="1860" font-size="18" font-weight="700" fill="#087f8c">AI ASSISTANT CAN</text>
+  <text x="1074" y="1890" class="bullet">• Explain policy coverage and exclusions</text>
+  <text x="1074" y="1918" class="bullet">• Explain claim procedures and required documents</text>
+  <text x="1074" y="1946" class="bullet">• Answer product questions</text>
+  <text x="1074" y="1974" class="bullet">• Explain customer's authorized policy information</text>
+  <text x="1074" y="2002" class="bullet">• Provide source references</text>
+  <path d="M1074 2020 H2004" class="divider"/>
+  <text x="1074" y="2050" font-size="18" font-weight="700" fill="#a24b2a">AI ASSISTANT CANNOT</text>
+  <text x="1074" y="2078" class="bullet">• Approve/reject claims or modify policies</text>
+  <text x="1074" y="2106" class="bullet">• Calculate official premiums or initiate payments</text>
+  <text x="1074" y="2134" class="bullet">• Change business workflow states</text>
+  <text x="1074" y="2162" class="bullet">• Make binding eligibility decisions</text>
+  <text x="1074" y="2200" class="micro strong">Business services remain the decision-makers.</text>
+
+  <rect x="2046" y="1780" width="982" height="480" rx="20" class="panel"/>
+  <rect x="2046" y="1780" width="982" height="10" rx="5" fill="#286994"/>
+  <text x="2072" y="1825" class="section">Architecture Rules</text>
+  <text x="2072" y="1862" class="bullet">• Exactly 6 backend microservices</text>
+  <text x="2072" y="1892" class="bullet">• API Gateway and RabbitMQ are infrastructure</text>
+  <text x="2072" y="1922" class="bullet">• RAG is NOT a seventh microservice</text>
+  <text x="2072" y="1952" class="bullet">• PostgreSQL + pgvector is the vector database</text>
+  <text x="2072" y="1982" class="bullet">• Database-per-service; no cross-service DB access</text>
+  <text x="2072" y="2012" class="bullet">• Authorize before RAG context reaches the LLM</text>
+  <text x="2072" y="2042" class="bullet">• AI responses grounded in retrieved documents</text>
+  <text x="2072" y="2072" class="bullet">• Admin uploads and manages knowledge documents</text>
+  <text x="2072" y="2102" class="bullet">• Clients access only authorized information</text>
+  <text x="2072" y="2132" class="bullet">• Existing business services own business decisions</text>
+  <rect x="2072" y="2160" width="930" height="66" rx="12" fill="#eef6fb" stroke="#c7dce9" stroke-width="1.5"/>
+  <text x="2092" y="2187" class="micro strong">RAG is an integrated application capability;</text>
+  <text x="2092" y="2211" class="micro">it uses existing services and a vector store, not a new service.</text>
+
+  <rect x="3044" y="1780" width="1002" height="480" rx="20" class="panel"/>
+  <rect x="3044" y="1780" width="1002" height="10" rx="5" fill="#6c7f95"/>
+  <text x="3070" y="1825" class="section">Observability &amp; Operations</text>
+  <text x="3070" y="1870" class="bullet">• Structured Logs</text>
+  <text x="3070" y="1905" class="bullet">• Correlation IDs</text>
+  <text x="3070" y="1940" class="bullet">• Metrics</text>
+  <text x="3070" y="1975" class="bullet">• Distributed Tracing</text>
+  <text x="3070" y="2010" class="bullet">• Health Checks</text>
+  <text x="3070" y="2045" class="bullet">• Error Monitoring</text>
+  <text x="3070" y="2080" class="bullet">• DLQ Monitoring</text>
+  <text x="3070" y="2115" class="bullet">• Audit Logs</text>
+  <text x="3070" y="2150" class="bullet">• Alerts</text>
+  <rect x="3070" y="2180" width="950" height="48" rx="12" fill="#f1f6fa" stroke="#d3e0e9" stroke-width="1.5"/>
+  <text x="3090" y="2211" class="micro strong">Operational signals link requests, events and service health.</text>
+
+  <text x="58" y="2288" font-size="15" fill="#718398">Design note: proposed RAG/pgvector integration; the current application baseline documents six services, PostgreSQL service databases, RabbitMQ events and document storage.</text>
+</svg>

@@ -1,0 +1,116 @@
+{
+  "company": "Northstar Assurance (Sample)",
+  "sample": true,
+  "documents": [
+    {
+      "id": "NSA-KB-001",
+      "file": "01-health-insurance-policy.pdf",
+      "title": "Health Insurance Policy — HealthGuard Plus",
+      "category": "health",
+      "visibility": "public",
+      "description": "Policy wording of the fictional HealthGuard Plus health plan: plans, benefits, conditions and definitions.",
+      "version": "2026.1",
+      "sizeBytes": 12567,
+      "sha256": "568f863388b8f2bf149478531ce39c6549fd23ce3a07f153f1178ffe1e677ec3"
+    },
+    {
+      "id": "NSA-KB-002",
+      "file": "02-life-insurance-policy.pdf",
+      "title": "Life Insurance Policy — LifeSecure Term",
+      "category": "life",
+      "visibility": "public",
+      "description": "Policy wording of the fictional LifeSecure Term plan: eligibility, death benefit, riders, premiums and conditions.",
+      "version": "2026.1",
+      "sizeBytes": 9496,
+      "sha256": "b724e15a3369b2f508160d23c58f91914667478f24b9921394c78305d8ce5f7a"
+    },
+    {
+      "id": "NSA-KB-003",
+      "file": "03-motor-insurance-policy.pdf",
+      "title": "Motor Insurance Policy — Standard Auto",
+      "category": "motor",
+      "visibility": "public",
+      "description": "Policy wording of the fictional Standard Auto motor policy: coverages, deductibles, no-claim bonus and conditions.",
+      "version": "2026.1",
+      "sizeBytes": 9719,
+      "sha256": "823d5636e873faacd82f0cc79f796f031f1a68e8d70576ba8d61531a952c85df"
+    },
+    {
+      "id": "NSA-KB-004",
+      "file": "04-health-insurance-coverage-and-exclusions.pdf",
+      "title": "Health Insurance Coverage and Exclusions",
+      "category": "health",
+      "visibility": "public",
+      "description": "Plain-language guide to what HealthGuard Plus covers and excludes, with worked examples.",
+      "version": "2026.1",
+      "sizeBytes": 9632,
+      "sha256": "cbcb3c03b938e2aeb6fb220c7f6f8a0f0e33d88f1912453b8aa872a7ab30d492"
+    },
+    {
+      "id": "NSA-KB-005",
+      "file": "05-life-insurance-coverage-and-exclusions.pdf",
+      "title": "Life Insurance Coverage and Exclusions",
+      "category": "life",
+      "visibility": "public",
+      "description": "What LifeSecure Term and its riders pay for, the exclusions, and examples.",
+      "version": "2026.1",
+      "sizeBytes": 7511,
+      "sha256": "2db61eb3f96ea93273f01b2debedff70bec98b9cda218f0d9e1300ac2321d83b"
+    },
+    {
+      "id": "NSA-KB-006",
+      "file": "06-health-insurance-claim-procedures.pdf",
+      "title": "Health Insurance Claim Procedures",
+      "category": "health",
+      "visibility": "public",
+      "description": "How to make cashless and reimbursement claims under HealthGuard Plus, with timelines.",
+      "version": "2026.1",
+      "sizeBytes": 7333,
+      "sha256": "bc537af16fe7c14d61504e1492287a6aa064536002d6886a40746cf3bc621743"
+    },
+    {
+      "id": "NSA-KB-007",
+      "file": "07-life-insurance-claim-procedures.pdf",
+      "title": "Life Insurance Claim Procedures",
+      "category": "life",
+      "visibility": "public",
+      "description": "How nominees claim the LifeSecure Term death benefit and rider benefits, with timelines.",
+      "version": "2026.1",
+      "sizeBytes": 7198,
+      "sha256": "f0195c6c4154bfa3b7af96e039f216b1209191b82126c9344f10138840445c82"
+    },
+    {
+      "id": "NSA-KB-008",
+      "file": "08-motor-insurance-claim-procedures.pdf",
+      "title": "Motor Insurance Claim Procedures",
+      "category": "motor",
+      "visibility": "public",
+      "description": "How to claim under the Standard Auto policy for accidents, theft, glass and third-party claims.",
+      "version": "2026.1",
+      "sizeBytes": 8734,
+      "sha256": "aac6cef309c3e39f0c048860565179aabf15c1677f1decf8bfb4aae316b2fa40"
+    },
+    {
+      "id": "NSA-KB-009",
+      "file": "09-required-documents-for-insurance-claims.pdf",
+      "title": "Required Documents for Insurance Claims",
+      "category": "general",
+      "visibility": "public",
+      "description": "Checklists of documents needed for health, life and motor claims, and how to upload them.",
+      "version": "2026.1",
+      "sizeBytes": 9907,
+      "sha256": "6b66f701db1ced86a99264752daa67fa3113504152fc8828b970cc51db36aa86"
+    },
+    {
+      "id": "NSA-KB-010",
+      "file": "10-premium-payment-renewal-and-cancellation-guidelines.pdf",
+      "title": "Premium Payment, Renewal and Cancellation Guidelines",
+      "category": "general",
+      "visibility": "public",
+      "description": "Payment methods and frequencies, grace periods, renewal, no-claim bonus, free-look, cancellation and refunds.",
+      "version": "2026.1",
+      "sizeBytes": 9913,
+      "sha256": "36f7939e5188dcbd8607c574984191f278fb4e4a51f9ae406cc5e4412c85df01"
+    }
+  ]
+}

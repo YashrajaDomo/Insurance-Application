@@ -30,6 +30,9 @@ stack('running application E2E smoke', () => {
 
     const login = await fetch(url('/auth/login?returnTo=%2Fapp%2Foverview'), { redirect: 'manual' });
     expect(login.status).toBe(302);
-    expect(login.headers.get('location')).toMatch(/^\/oauth\/authorize\?/);
+    // The redirect may be relative or absolute, but must stay on the app's own origin.
+    const location = new URL(login.headers.get('location') ?? '', url('/'));
+    expect(location.origin).toBe(new URL(url('/')).origin);
+    expect(location.pathname).toBe('/oauth/authorize');
   });
 });

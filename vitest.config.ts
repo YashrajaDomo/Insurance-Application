@@ -24,6 +24,8 @@ export default defineConfig({
           fileParallelism: false,
         },
       },
+      // React component tests (jsdom); project name "frontend".
+      'frontend/vitest.config.ts',
     ],
   },
 });

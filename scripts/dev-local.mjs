@@ -22,6 +22,22 @@ const FROM_FILE = [
   'SEED_PASSWORD',
   'LOG_LEVEL',
 ];
+// Knowledge base / AI assistant settings (notification-document). A real environment variable wins over .env,
+// so secrets can be supplied for one run without being written to disk.
+const AI_KEYS = [
+  'AZURE_STORAGE_CONNECTION_STRING',
+  'AZURE_STORAGE_ACCOUNT_URL',
+  'AZURE_STORAGE_CONTAINER',
+  'AZURE_AI_FOUNDRY_ENDPOINT',
+  'AZURE_AI_FOUNDRY_API_KEY',
+  'AZURE_AI_FOUNDRY_MODEL_ID',
+  'AZURE_AI_FOUNDRY_EMBEDDING_DEPLOYMENT',
+  'EMBEDDING_DIMENSIONS',
+  'LLM_REASONING_EFFORT',
+  'RAG_TOP_K',
+  'RAG_MIN_SIMILARITY',
+];
+FROM_FILE.push(...AI_KEYS);
 const fileEnv = {};
 if (existsSync(path.join(root, '.env'))) {
   for (const line of readFileSync(path.join(root, '.env'), 'utf8').split(/\r?\n/)) {
@@ -29,6 +45,9 @@ if (existsSync(path.join(root, '.env'))) {
     if (m && FROM_FILE.includes(m[1]) && m[2] !== 'CHANGE_ME') fileEnv[m[1]] = m[2].replace(/^'(.*)'$/, '$1');
   }
 }
+const aiEnv = Object.fromEntries(
+  AI_KEYS.map((k) => [k, process.env[k] || fileEnv[k]]).filter(([, v]) => v !== undefined && v !== ''),
+);
 const privateKeyPem = generateKeyPairSync('rsa', { modulusLength: 2048 })
   .privateKey.export({ type: 'pkcs8', format: 'pem' })
   .toString();
@@ -62,10 +81,18 @@ const services = [
   [
     'notification-document',
     4006,
-    { EMAIL_PROVIDER: 'mock', STORAGE_DIR: path.join(root, '.data/documents') },
+    {
+      EMAIL_PROVIDER: 'mock',
+      STORAGE_DIR: path.join(root, '.data/documents'),
+      KB_INDEXER_ENABLED: 'true',
+      ...aiEnv,
+    },
   ],
 ];
 
+// Relays start only after EVERY service has subscribed: the in-memory bus does not buffer, so seed
+// events (IdentityChanged, ProductUpdated) published earlier would be lost for later services.
+const relays = [];
 for (const [name, port, extra] of services) {
   const appFile = path.join(root, 'services', name, 'src/app.ts');
   if (!existsSync(appFile)) {
@@ -81,10 +108,12 @@ for (const [name, port, extra] of services) {
     DATABASE_URL: `pglite:${path.join(root, '.data', name)}`,
   };
   const { app, runtime } = await buildService({ env, broker });
-  runtime.relay.start();
+  relays.push(runtime.relay);
   await app.listen({ host: '127.0.0.1', port });
   console.log(`${name} listening on http://localhost:${port}`);
 }
+
+for (const relay of relays) relay.start();
 
 const gatewayEntry = path.join(root, 'gateway/src/app.ts');
 if (existsSync(gatewayEntry)) {

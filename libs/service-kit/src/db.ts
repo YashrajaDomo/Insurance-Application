@@ -79,7 +79,10 @@ class PgliteDb implements Db {
 
   static async create(dataDir?: string): Promise<PgliteDb> {
     const { PGlite } = await import('@electric-sql/pglite');
-    const instance = dataDir ? new PGlite(dataDir) : new PGlite();
+    // pgvector is loaded so services that need vector search (notification-document's knowledge base)
+    // run the same SQL as on the pgvector/pgvector Postgres image. It only activates on CREATE EXTENSION.
+    const { vector } = await import('@electric-sql/pglite-pgvector');
+    const instance = new PGlite({ ...(dataDir ? { dataDir } : {}), extensions: { vector } });
     await instance.waitReady;
     return new PgliteDb(instance);
   }

@@ -1,6 +1,5 @@
 // Deterministic local/test seed: the 7 users from docs/domain-model.md#seed-data and their assignments.
 // Idempotent: only rows actually inserted get an IdentityChanged event. Run with `npm run seed` or SEED_ON_START=true.
-import { pathToFileURL } from 'node:url';
 import type { Db } from '@insurance/service-kit';
 import { hashPassword } from './domain/password.js';
 import type { Role, UserStatus } from './domain/user-rules.js';
@@ -117,16 +116,4 @@ export async function seed(
     }
     return inserted.length;
   });
-}
-
-// `npm run seed`: boot the service (runs migrations) with SEED_ON_START=true. Events stay in the outbox
-// until the service runs its relay.
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { buildService } = await import('./app.js');
-  const { InMemoryBroker } = await import('@insurance/service-kit');
-  const env = { ...process.env, SEED_ON_START: 'true' };
-  const { app, runtime } = await buildService({ env, broker: new InMemoryBroker() });
-  await app.close();
-  await runtime.bus.close();
-  await runtime.db.close();
 }

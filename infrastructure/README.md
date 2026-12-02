@@ -4,9 +4,6 @@
 |---|---|
 | `docker/service.Dockerfile` | One multi-stage image for every Node workspace (6 services + gateway); non-root, read-only FS friendly. |
 | `postgres/init.sh` | Creates six databases, each owned by its own login role (NFR-04). Runs on the first Postgres start. |
-| `k8s/service.yaml` | One Kubernetes template (Deployment + Service + HPA + PDB) rendered per workload. |
-| `alerts.yml` | Prometheus alert rules (SLO burn, latency, DLQ, outbox, payments, auth failures). |
-| `production.md` | How production covers backups, secrets, rollouts, alerts, DR and retention. |
 | `../docker-compose.yml` | Local stack: postgres, rabbitmq, the six services, gateway, frontend. |
 
 ## Local stack

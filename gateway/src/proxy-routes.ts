@@ -46,6 +46,8 @@ interface ForwardOptions {
   url: string;
   headers: Record<string, string>;
   bodyLimit: number;
+  /** Overrides UPSTREAM_TIMEOUT_MS (AI routes). */
+  timeoutMs?: number;
   responseHeaders: string[];
   passSetCookie?: boolean;
   /** identity passthrough: rewrite internal redirects, give HTML pages a usable CSP. */
@@ -118,7 +120,7 @@ export function registerProxyRoutes(
     const timer = setTimeout(() => {
       timedOut = true;
       controller.abort();
-    }, cfg.UPSTREAM_TIMEOUT_MS);
+    }, o.timeoutMs ?? cfg.UPSTREAM_TIMEOUT_MS);
     reply.raw.on('close', () => controller.abort()); // client went away
 
     let res: Response;
@@ -213,6 +215,7 @@ export function registerProxyRoutes(
       url: `${upstreams[route.service]}${route.upstreamPath}${query}`,
       headers,
       bodyLimit: route.bodyLimit,
+      ...(route.slow ? { timeoutMs: cfg.AI_UPSTREAM_TIMEOUT_MS } : {}),
       responseHeaders: API_RESPONSE_HEADERS,
     });
   }

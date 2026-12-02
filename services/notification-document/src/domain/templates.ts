@@ -197,6 +197,11 @@ export function placeholderSyntaxError(text: string): string | undefined {
   return undefined;
 }
 
+/** Turns a status code into words for people: "under_review" -> "under review". */
+export function humanizeStatus(status: string): string {
+  return status.replace(/_/g, ' ');
+}
+
 /** Formats integer minor units as e.g. "USD 1234.56". */
 export function formatMoney(amountMinor: number, currency: string): string {
   const whole = Math.floor(amountMinor / 100);

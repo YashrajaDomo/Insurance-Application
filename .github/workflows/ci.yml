@@ -78,14 +78,22 @@ jobs:
             gateway)  docker build -f infrastructure/docker/service.Dockerfile --build-arg WORKSPACE=gateway -t insurance/gateway:ci . ;;
             *)        docker build -f infrastructure/docker/service.Dockerfile --build-arg WORKSPACE=services/${{ matrix.name }} -t insurance/${{ matrix.name }}:ci . ;;
           esac
+      # Trivy from its pinned image (like gitleaks below). Every finding, and any scanner error, is reported as an
+      # annotation so the reason for a failure is visible on the run page without opening the logs.
       - name: Trivy (gate)
-        uses: aquasecurity/trivy-action@v0.33.1
-        with:
-          image-ref: insurance/${{ matrix.name }}:ci
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
-          exit-code: '1'
-          trivyignores: .trivyignore
+        run: |
+          if ! docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/repo" -w /repo \
+               aquasec/trivy:0.77.0 image --quiet --scanners vuln --severity CRITICAL,HIGH --ignore-unfixed \
+               --ignorefile .trivyignore --format json -o /repo/trivy.json insurance/${{ matrix.name }}:ci 2> trivy.err; then
+            echo "::error title=Trivy did not run::$(tail -c 900 trivy.err | tr '\n' ' ')"
+            exit 1
+          fi
+          jq -r '.Results[]? | .Target as $t | .Vulnerabilities[]? |
+            "::error title=\(.VulnerabilityID) \(.Severity)::\(.PkgName) \(.InstalledVersion) -> \(.FixedVersion) (\($t))"' \
+            trivy.json | head -40
+          n=$(jq '[.Results[]?.Vulnerabilities[]?] | length' trivy.json)
+          echo "Fixable HIGH/CRITICAL findings: $n"
+          test "$n" -eq 0
 
   # Stage 8: secrets anywhere in the git history.
   secrets:

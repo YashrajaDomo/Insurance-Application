@@ -45,8 +45,14 @@ COPY --from=prod-deps --chown=root:root /app/node_modules node_modules
 COPY --from=build --chown=root:root /app/${WORKSPACE}/dist ${WORKSPACE}/dist
 COPY --chown=root:root ${WORKSPACE}/migration[s] ${WORKSPACE}/migrations
 WORKDIR /app/${WORKSPACE}
-# Writable mount point for local file storage (notification-document STORAGE_DIR); the root FS stays read-only.
-RUN mkdir -p /data && chown node:node /data
+# Patch the base image's OS packages, and drop the package managers bundled with the Node image (npm, corepack,
+# yarn): the service only runs `node dist/main.js`, so they are unused attack surface and the source of most
+# scanner findings. Then create the writable mount point for local file storage (notification-document
+# STORAGE_DIR); the root FS stays read-only.
+RUN apk upgrade --no-cache \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg \
+ && mkdir -p /data && chown node:node /data
 USER node
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=3s --retries=5 CMD wget -qO- http://127.0.0.1:${PORT}/health/live || exit 1

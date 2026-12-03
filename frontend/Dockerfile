@@ -25,6 +25,9 @@ COPY frontend frontend
 RUN npm run build --workspace frontend
 
 FROM ${NGINX_IMAGE} AS runtime
+# Patch the base image's OS packages (needs root; the image switches back to uid 101 below).
+USER root
+RUN apk upgrade --no-cache
 COPY --chown=root:root frontend/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build --chown=root:root /app/frontend/dist /usr/share/nginx/html
 # nginx-unprivileged runs as uid 101; files stay root-owned and read-only.

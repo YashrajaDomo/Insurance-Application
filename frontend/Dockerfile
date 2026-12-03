@@ -3,7 +3,8 @@
 # Build from the repo root:  docker build -f frontend/Dockerfile .
 # Base image digests are pinned by Renovate (see .github/renovate.json).
 ARG NODE_IMAGE=node:22-alpine
-ARG NGINX_IMAGE=nginxinc/nginx-unprivileged:1.28-alpine
+# 1.28 is end-of-life and its image ships an nginx with fixable CRITICAL CVEs; mainline gets fixes first.
+ARG NGINX_IMAGE=nginxinc/nginx-unprivileged:1.31-alpine
 
 FROM ${NODE_IMAGE} AS build
 WORKDIR /app

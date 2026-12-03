@@ -160,5 +160,14 @@ jobs:
         env: { E2E_BASE_URL: 'http://localhost:3000' }
       - if: failure()
         run: docker compose logs --no-color --tail=200
+      # Same idea as the Trivy step: put the reason for a failure on the run page as annotations.
+      - name: failure summary (annotations)
+        if: failure()
+        run: |
+          docker compose ps -a --format '{{.Service}} {{.State}} {{.Health}} exit={{.ExitCode}}' > ps.txt || true
+          echo "::error title=compose services::$(tr '\n' ';' < ps.txt)"
+          for s in $(awk '$2!="running" || $3=="unhealthy" || $3=="starting" {print $1}' ps.txt); do
+            echo "::error title=logs $s::$(docker compose logs --no-color --tail=25 "$s" 2>&1 | cut -c1-200 | tr '\n' ' ' | tail -c 1500)"
+          done
       - if: always()
         run: docker compose down -v --remove-orphans

@@ -88,6 +88,46 @@ describe('claims contracts', () => {
         },
         ctx,
       ),
+      makeEvent(
+        {
+          eventType: 'CustomerUpdated',
+          aggregateType: 'customer',
+          aggregateId: USERS.carol.userId,
+          aggregateVersion: 3,
+          payload: {
+            clientId: USERS.carol.userId,
+            email: 'carol@insure.local',
+            fullName: 'Carol Client',
+            profileComplete: true,
+            change: 'updated',
+          },
+        },
+        ctx,
+      ),
+      makeEvent(
+        {
+          eventType: 'ClaimDocumentAnalyzed',
+          aggregateType: 'document',
+          aggregateId: doc.documentId,
+          aggregateVersion: 2,
+          payload: {
+            documentId: doc.documentId,
+            ownerClientId: USERS.carol.userId,
+            status: 'analyzed',
+            documentType: 'repair_estimate',
+            facts: {
+              personName: 'Carol Client',
+              totalAmountMinor: 120_000,
+              currency: 'USD',
+              documentDate: isoDate(-2),
+            },
+            issues: [],
+            confidence: 0.9,
+            model: 'fixture-model',
+          },
+        },
+        ctx,
+      ),
     ] as EventEnvelope[];
     for (const f of fixtures) {
       expect(await eventContractErrors(f), f.eventType).toEqual([]);
@@ -279,5 +319,112 @@ describe('claims contracts', () => {
       '/v1/claims',
       await h.call('POST', '/v1/claims', 'carol', h.claimBody(policyId, { claimedAmountMinor: 5 }), headers),
     );
+  });
+
+  it('[AC-CLM-09] intake and assessment responses and the ClaimAssessed event match the contracts', async () => {
+    const { policyId } = await h.activatePolicy(USERS.carol.userId);
+    const created = await h.call('POST', '/v1/claim-intakes', 'carol', {});
+    await check('post', '/v1/claim-intakes', created);
+    await check('post', '/v1/claim-intakes', await h.call('POST', '/v1/claim-intakes', 'admin', {}));
+    await check('post', '/v1/claim-intakes', await h.call('POST', '/v1/claim-intakes', 'alice', {}));
+    const id = created.body!.id as string;
+    await check('get', '/v1/claim-intakes/{id}', await h.call('GET', `/v1/claim-intakes/${id}`, 'carol'));
+    await check('get', '/v1/claim-intakes/{id}', await h.call('GET', `/v1/claim-intakes/${id}`, 'dave'));
+    await check('get', '/v1/claim-intakes', await h.call('GET', '/v1/claim-intakes?status=open', 'admin'));
+    const patch = (body: object) => h.call('PATCH', `/v1/claim-intakes/${id}`, 'carol', body);
+    await check('patch', '/v1/claim-intakes/{id}', await patch({ policyId, coverageCode: 'COLL' }));
+    await check('patch', '/v1/claim-intakes/{id}', await patch({ coverageCode: 'NOPE' }));
+    await check(
+      'patch',
+      '/v1/claim-intakes/{id}',
+      await patch({
+        personalInfoConfirmed: true,
+        policyReviewed: true,
+        incidentDate: isoDate(-3),
+        description: 'Hail damage to the roof of the car',
+        claimedAmountMinor: 90_000,
+        priorClaimsAnswer: 'none',
+      }),
+    );
+    await check(
+      'post',
+      '/v1/claim-intakes/{id}/submit',
+      await h.call('POST', `/v1/claim-intakes/${id}/submit`, 'carol', { declaration: true }),
+    );
+    for (const type of ['repair_estimate', 'photo_of_damage', 'vehicle_registration']) {
+      const documentId = await h.uploadDocument(USERS.carol.userId, 'claim_evidence', id);
+      await h.analyzeDocument(documentId, USERS.carol.userId, type, { personName: 'Carol Client' });
+      await check(
+        'post',
+        '/v1/claim-intakes/{id}/documents',
+        await h.call('POST', `/v1/claim-intakes/${id}/documents`, 'carol', { documentId }),
+      );
+    }
+    const extra = await h.uploadDocument(USERS.carol.userId, 'claim_evidence', id);
+    await h.call('POST', `/v1/claim-intakes/${id}/documents`, 'carol', { documentId: extra });
+    await check(
+      'delete',
+      '/v1/claim-intakes/{id}/documents/{documentId}',
+      await h.call('DELETE', `/v1/claim-intakes/${id}/documents/${extra}`, 'carol'),
+    );
+    await check(
+      'post',
+      '/v1/claim-intakes/{id}/check',
+      await h.call('POST', `/v1/claim-intakes/${id}/check`, 'carol'),
+    );
+    const submitted = await h.call('POST', `/v1/claim-intakes/${id}/submit`, 'carol', { declaration: true });
+    expect(submitted.status).toBe(201);
+    await check('post', '/v1/claim-intakes/{id}/submit', submitted);
+    await check(
+      'post',
+      '/v1/claim-intakes/{id}/submit',
+      await h.call('POST', `/v1/claim-intakes/${id}/submit`, 'carol', { declaration: true }),
+    );
+
+    const other = (await h.call('POST', '/v1/claim-intakes', 'carol', {})).body!.id as string;
+    await check(
+      'post',
+      '/v1/claim-intakes/{id}/abandon',
+      await h.call('POST', `/v1/claim-intakes/${other}/abandon`, 'carol'),
+    );
+    await check(
+      'post',
+      '/v1/claim-intakes/{id}/abandon',
+      await h.call('POST', `/v1/claim-intakes/${other}/abandon`, 'carol'),
+    );
+
+    // No AI configured in this harness: the assessor stores the rules-only result.
+    const claimId = submitted.body!.claimId as string;
+    await h.assessor.runOnce();
+    await check(
+      'get',
+      '/v1/claims/{id}/assessment',
+      await h.call('GET', `/v1/claims/${claimId}/assessment`, 'admin'),
+    );
+    await check(
+      'get',
+      '/v1/claims/{id}/assessment',
+      await h.call('GET', `/v1/claims/${claimId}/assessment`, 'carol'),
+    );
+    await check(
+      'get',
+      '/v1/claim-assessments',
+      await h.call('GET', '/v1/claim-assessments?claimStatus=open', 'admin'),
+    );
+    await check('get', '/v1/claim-assessments', await h.call('GET', '/v1/claim-assessments', 'carol'));
+    await check(
+      'post',
+      '/v1/claims/{id}/assessment/rerun',
+      await h.call('POST', `/v1/claims/${claimId}/assessment/rerun`, 'admin'),
+    );
+    await check(
+      'post',
+      '/v1/claims/{id}/assessment/rerun',
+      await h.call('POST', `/v1/claims/${claimId}/assessment/rerun`, 'admin'),
+    );
+
+    const assessed = (await h.producedEvents()).filter((e) => e.eventType === 'ClaimAssessed');
+    expect(assessed.length).toBeGreaterThan(0);
+    for (const e of assessed) expect(await eventContractErrors(e), e.eventType).toEqual([]);
   });
 });

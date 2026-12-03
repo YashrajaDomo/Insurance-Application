@@ -63,6 +63,13 @@ export const configShape = {
   KB_CHUNK_SIZE: int(1200),
   KB_CHUNK_OVERLAP: z.coerce.number().int().min(0).default(200),
 
+  // ---- Claim evidence reading (AC-CLM-11) ------------------------------------------------
+  /** Run the background claim-document analyser. Off by default (tests call docAnalyzer.runOnce()). */
+  CLAIM_DOC_ANALYZER_ENABLED: flag,
+  CLAIM_DOC_ANALYZER_INTERVAL_MS: int(3000),
+  /** Attempts for retryable AI/storage failures before the document is reported as not analysable. */
+  CLAIM_DOC_MAX_ATTEMPTS: int(3),
+
   // ---- Retrieval-augmented answering -------------------------------------------------------
   RAG_TOP_K: int(6),
   /** Minimum cosine similarity (0..1) for a chunk to count as relevant. */

@@ -33,6 +33,8 @@ export interface Stack {
   seedPassword: string;
   /** Publish every outbox, deliver every event and send every notification until nothing moves. */
   settle(): Promise<void>;
+  /** Background AI workers, run on demand (no AI configured: documents are not_analyzed, assessments rules-only). */
+  workers: { analyzeDocuments(): Promise<number>; assessClaims(): Promise<number> };
   /** Internal: everything that must be closed by stopStack(). */
   close(): Promise<void>;
 }
@@ -96,7 +98,7 @@ export async function startStack(): Promise<Stack> {
   });
   const customer: Part = await buildCustomer({ broker, env: envFor('customer-product') });
   const quote: Part = await buildQuote({ broker, env: envFor('quote-policy') });
-  const claims: Part = await buildClaims({ broker, env: envFor('claims') });
+  const claims = await buildClaims({ broker, env: envFor('claims') });
   const payments: Part = await buildPayments({
     broker,
     env: envFor('payments-billing', { PAYMENT_PROVIDER: 'mock' }),
@@ -169,7 +171,11 @@ export async function startStack(): Promise<Stack> {
 
   // Seed events (users, products) are only in the outboxes so far: deliver them now.
   await settle();
-  return { gatewayUrl, urls, broker, runtimes, seedPassword, settle, close };
+  const workers = {
+    analyzeDocuments: () => notification.docAnalyzer.runOnce(),
+    assessClaims: () => claims.assessor.runOnce(),
+  };
+  return { gatewayUrl, urls, broker, runtimes, seedPassword, settle, workers, close };
 }
 
 export async function stopStack(stack: Stack | undefined): Promise<void> {

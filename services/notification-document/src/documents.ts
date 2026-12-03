@@ -59,6 +59,10 @@ export async function insertDocument(
   );
   const row = rows[0];
   if (!row) return undefined;
+  // Claim evidence is read by the AI in the background (AC-CLM-11); queued in the same transaction.
+  if (doc.kind === 'claim_evidence') {
+    await tx.query('INSERT INTO doc_analysis_jobs (document_id) VALUES ($1) ON CONFLICT DO NOTHING', [id]);
+  }
   await enqueueEvent(
     tx,
     makeEvent(

@@ -25,7 +25,7 @@ fixtures, so drift on either side fails CI.
 | Event | Producer | Aggregate | Consumers | Purpose |
 |---|---|---|---|---|
 | `IdentityChanged` | identity-access | user | customer-product, quote-policy, claims, payments-billing, notification-document | Access projection (status, assignments), profile stub creation, user directory |
-| `CustomerUpdated` | customer-product | customer | quote-policy, notification-document | Display names, profile completeness |
+| `CustomerUpdated` | customer-product | customer | quote-policy, claims, notification-document | Display names, profile completeness (claims: name match in the AI assessment) |
 | `ProductUpdated` | customer-product | product | quote-policy | Product/pricing snapshot for quoting |
 | `QuoteCreated` | quote-policy | quote | notification-document | Notify client |
 | `QuoteConverted` | quote-policy | quote | notification-document | Notify that a draft policy exists |
@@ -34,7 +34,7 @@ fixtures, so drift on either side fails CI.
 | `PolicyActivated` | quote-policy | policy | claims, notification-document | Claim eligibility; generate policy document |
 | `PolicyCancelled` | quote-policy | policy | claims, payments-billing, notification-document | Void invoices / compensation refund; block claims |
 | `PolicyExpired` | quote-policy | policy | claims, notification-document | Block new claims |
-| `ClaimSubmitted` | claims | claim | notification-document | Notify |
+| `ClaimSubmitted` | claims | claim | notification-document | Notify client, agents and admins (AC-CLM-14) |
 | `ClaimStatusChanged` | claims | claim | payments-billing, notification-document | Payout on `to=approved` |
 | `ClaimPaid` | claims | claim | notification-document | Notify |
 | `InvoiceIssued` | payments-billing | invoice | notification-document | Ask client to pay |
@@ -42,6 +42,8 @@ fixtures, so drift on either side fails CI.
 | `PaymentFailed` | payments-billing | payment | notification-document | Notify |
 | `RefundCompleted` | payments-billing | refund | notification-document | Notify |
 | `DocumentUploaded` | notification-document | document | claims | Evidence ownership projection (AC-CLM-05) |
+| `ClaimDocumentAnalyzed` | notification-document | document | claims | AI-read facts of a claim document for the claim assessment (AC-CLM-11) |
+| `ClaimAssessed` | claims | claim | notification-document | Notify admins that an AI recommendation is ready; advisory only (AC-CLM-12, AC-CLM-14) |
 | `NotificationSent` | notification-document | notification | – (ops metrics) | Delivery tracking |
 | `NotificationFailed` | notification-document | notification | – (alerting) | Delivery failure tracking |
 

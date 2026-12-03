@@ -22,6 +22,7 @@
     "test:contract": "vitest run --project contract && node scripts/validate-contracts.mjs",
     "test:integration": "vitest run --project integration",
     "test:e2e": "vitest run --project e2e",
+    "test:frontend": "vitest run --project frontend",
     "test:authz": "vitest run -t \"AUTHZ\"",
     "trace": "node scripts/trace-acs.mjs",
     "validate:contracts": "node scripts/validate-contracts.mjs",

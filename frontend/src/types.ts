@@ -261,3 +261,140 @@ export interface AssistantAnswer {
   cached: boolean;
   timings: { embedMs: number; retrievalMs: number; generationMs: number; totalMs: number };
 }
+
+// ---- AI claim intake (client-facing: never carries a recommendation) ----
+export type IntakeStep = 'policy' | 'personal_info' | 'policy_review' | 'incident' | 'documents' | 'history';
+
+export interface IntakeDocument {
+  documentId: string;
+  fileName: string;
+  contentType: string | null;
+  readStatus: 'reading' | 'analyzed' | 'unreadable' | 'not_analyzed' | 'failed';
+  documentType: string;
+  documentDate: string | null;
+  totalAmountMinor: number | null;
+  currency: string | null;
+  issues: string[];
+}
+
+export interface ChecklistItem {
+  key: string;
+  label: string;
+  required: boolean;
+  hint?: string;
+  state: 'satisfied' | 'missing' | 'pending';
+  documentIds: string[];
+}
+
+export interface ClaimIntake {
+  id: string;
+  clientId: string;
+  status: 'open' | 'submitted' | 'abandoned';
+  policyId: string | null;
+  policyNumber: string | null;
+  productName: string | null;
+  productLine: string | null;
+  coverageCode: string | null;
+  coverageName: string | null;
+  coverageLimitMinor: number | null;
+  deductibleMinor: number | null;
+  currency: string | null;
+  incidentDate: string | null;
+  description: string | null;
+  claimedAmountMinor: number | null;
+  personalInfoConfirmedAt: string | null;
+  policyReviewedAt: string | null;
+  priorClaimsAnswer: 'none' | 'related' | 'unrelated' | null;
+  priorClaimsNote: string | null;
+  followUps: { question: string; answer: string | null }[];
+  documents: IntakeDocument[];
+  checklist: ChecklistItem[];
+  steps: { step: IntakeStep; done: boolean }[];
+  nextStep: IntakeStep | null;
+  claimId: string | null;
+  claimNumber: string | null;
+  submittedAt: string | null;
+  createdBy: string;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IntakeCheck {
+  ready: boolean;
+  blockers: { path: string; message: string }[];
+  checks: { key: string; label: string; result: 'pass' | 'warn' | 'fail'; detail: string }[];
+  followUps: string[];
+  assistant: 'ai' | 'unavailable';
+  intake: ClaimIntake;
+}
+
+// ---- AI claim assessment (admins only) ----
+export type Recommendation = 'approve' | 'reject' | 'needs_more_info';
+
+export interface ClaimAssessmentSummary {
+  claimId: string;
+  claimNumber: string;
+  clientId: string;
+  claimStatus: string;
+  claimedAmountMinor: number;
+  currency: string;
+  status: 'queued' | 'running' | 'completed' | 'unavailable' | 'failed';
+  recommendation: Recommendation | null;
+  confidence: number | null;
+  suggestedAmountMinor: number | null;
+  summary: string | null;
+  assessedAt: string | null;
+  requestedAt: string;
+  adminDecision: 'approve' | 'reject' | null;
+  followedAi: boolean | null;
+  decidedBy: string | null;
+  decidedAt: string | null;
+}
+
+export interface ClaimAssessment extends ClaimAssessmentSummary {
+  reasons: string[];
+  concerns: string[];
+  checks: {
+    key: string;
+    label: string;
+    result: 'pass' | 'warn' | 'fail';
+    detail: string;
+    clientVisible: boolean;
+  }[];
+  documents: {
+    documentId: string;
+    fileName: string;
+    readStatus: string;
+    documentType: string;
+    facts: {
+      personName?: string;
+      documentDate?: string;
+      serviceFrom?: string;
+      serviceTo?: string;
+      issuer?: string;
+      totalAmountMinor?: number;
+      currency?: string;
+      summary?: string;
+    };
+    issues: string[];
+  }[];
+  history: {
+    priorClaims?: {
+      claimNumber: string;
+      coverageCode: string;
+      incidentDate: string;
+      status: string;
+      claimedAmountMinor: number;
+    }[];
+    intake?: {
+      personalInfoConfirmed: boolean;
+      policyReviewed: boolean;
+      priorClaimsAnswer: string | null;
+      priorClaimsNote?: string | null;
+      followUps?: { question: string; answer: string }[];
+    } | null;
+  };
+  model: string | null;
+  lastError: string | null;
+}

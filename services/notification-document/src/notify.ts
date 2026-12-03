@@ -122,6 +122,10 @@ export interface NotifyInput {
   clientId: string;
   /** Also notify agents currently assigned to the client (policy and claim events). */
   includeAgents: boolean;
+  /** Also notify every active admin (claims needing an admin decision, AC-CLM-14). */
+  includeAdmins?: boolean;
+  /** Do not notify the client (admin-only notices such as the AI assessment, AC-CLM-13). */
+  excludeClient?: boolean;
   vars: Record<string, string | undefined>;
   /** Override the recipient's email (welcome mail: the address comes in the event itself). */
   email?: string;
@@ -134,13 +138,19 @@ export async function createNotifications(tx: Queryable, input: NotifyInput): Pr
   const category = template.category;
   const settings = await loadSettings(tx);
 
-  const recipients = [input.clientId];
+  const recipients = input.excludeClient ? [] : [input.clientId];
   if (input.includeAgents) {
     const agents = await tx.query<{ agent_id: string }>(
       'SELECT agent_id FROM agent_assignments WHERE client_id = $1 AND active = true ORDER BY agent_id',
       [input.clientId],
     );
     recipients.push(...agents.map((a) => a.agent_id));
+  }
+  if (input.includeAdmins) {
+    const admins = await tx.query<{ user_id: string }>(
+      `SELECT user_id FROM user_directory WHERE role = 'admin' AND status = 'active' ORDER BY user_id`,
+    );
+    for (const a of admins) if (!recipients.includes(a.user_id)) recipients.push(a.user_id);
   }
   const name = await clientName(tx, input.clientId);
 

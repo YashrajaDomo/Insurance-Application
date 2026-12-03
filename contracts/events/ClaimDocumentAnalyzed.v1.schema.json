@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ClaimDocumentAnalyzed.v1.schema.json",
+  "title": "ClaimDocumentAnalyzed v1 payload",
+  "description": "Result of the AI reading a claim_evidence document (AC-CLM-11). Structured facts only; the file itself never leaves notification-document. Not shown to clients except documentType, status and issues.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "documentId": { "type": "string", "format": "uuid" },
+    "ownerClientId": { "type": "string", "format": "uuid" },
+    "relatedId": { "type": "string", "format": "uuid" },
+    "status": { "enum": ["analyzed", "unreadable", "not_analyzed", "failed"] },
+    "documentType": {
+      "enum": [
+        "hospital_bill",
+        "discharge_summary",
+        "prescription",
+        "lab_report",
+        "medical_report",
+        "death_certificate",
+        "police_report",
+        "repair_estimate",
+        "vehicle_registration",
+        "photo_of_damage",
+        "id_document",
+        "policy_document",
+        "receipt",
+        "other",
+        "unknown"
+      ]
+    },
+    "facts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "personName": { "type": "string", "maxLength": 200 },
+        "documentDate": { "type": "string", "format": "date" },
+        "serviceFrom": { "type": "string", "format": "date" },
+        "serviceTo": { "type": "string", "format": "date" },
+        "issuer": { "type": "string", "maxLength": 200 },
+        "totalAmountMinor": { "type": "integer", "minimum": 0 },
+        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "summary": { "type": "string", "maxLength": 600 }
+      }
+    },
+    "issues": {
+      "type": "array",
+      "maxItems": 10,
+      "items": { "type": "string", "maxLength": 300 }
+    },
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+    "model": { "type": "string", "maxLength": 100 }
+  },
+  "required": ["documentId", "ownerClientId", "status", "documentType", "facts", "issues"]
+}

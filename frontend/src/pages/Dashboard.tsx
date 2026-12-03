@@ -4,7 +4,16 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useApi, useUser } from '../hooks';
 import { date, dateTime, label, money } from '../format';
-import type { Claim, Customer, Invoice, Page, Payment, Policy } from '../types';
+import type {
+  Claim,
+  ClaimAssessmentSummary,
+  ClaimIntake,
+  Customer,
+  Invoice,
+  Page,
+  Payment,
+  Policy,
+} from '../types';
 import { Button } from '../ui/Button';
 import { Card, PageHeader, StatCard } from '../ui/Card';
 import { Field } from '../ui/Field';
@@ -32,6 +41,7 @@ function ClientDashboard({ name }: { name: string }) {
         title={`Welcome back, ${firstName(name)}`}
         description="An overview of your cover and anything that needs you."
       />
+      <DraftClaimBanner />
       <div className="quick-actions">
         <QuickAction to="/quotes/new" icon="quote" text="Get a quote" />
         <QuickAction to="/billing" icon="card" text="Make a payment" />
@@ -263,6 +273,31 @@ function AdminDashboard() {
             </>
           )}
         />
+        <ListPanel<ClaimAssessmentSummary>
+          title="Claims awaiting a decision"
+          to="/claims"
+          linkText="All claims"
+          path="/api/v1/claim-assessments?claimStatus=open&pageSize=5&sort=requestedAt"
+          emptyText="No open claims with an AI assessment."
+          rowKey={(a) => a.claimId}
+          row={(a) => (
+            <>
+              <span className="row-main">
+                <Link to={`/claims/${a.claimId}`}>{a.claimNumber}</Link>
+                <small>
+                  {money(a.claimedAmountMinor, a.currency)} · {label(a.claimStatus)}
+                </small>
+              </span>
+              {a.status === 'queued' || a.status === 'running' ? (
+                <span className="badge badge-info">AI reviewing</span>
+              ) : (
+                <span className="ai-pill" title="AI recommendation (advisory)">
+                  <Icon name="sparkle" size={12} /> <StatusBadge status={a.recommendation} />
+                </span>
+              )}
+            </>
+          )}
+        />
         <ListPanel<Claim>
           title="Claims awaiting an assessor"
           to="/claims"
@@ -270,6 +305,27 @@ function AdminDashboard() {
           path="/api/v1/claims?status=submitted&pageSize=5&sort=createdAt"
           emptyText="No new claims."
           row={claimRow}
+        />
+        <ListPanel<ClaimIntake>
+          title="Claims being filed right now"
+          to="/claims"
+          linkText="All claims"
+          path="/api/v1/claim-intakes?status=open&pageSize=5&sort=-updatedAt"
+          emptyText="Nobody is filing a claim at the moment."
+          row={(i) => (
+            <>
+              <span className="row-main">
+                <span>
+                  {i.productName ?? 'Claim'} · {i.policyNumber ?? 'policy not chosen'}
+                </span>
+                <small>
+                  Updated {dateTime(i.updatedAt)} · {i.steps.filter((s) => s.done).length}/{i.steps.length}{' '}
+                  steps
+                </small>
+              </span>
+              <span className="badge badge-neutral">{label(i.nextStep ?? 'review')}</span>
+            </>
+          )}
         />
         <Panel<Payment>
           title="Failed payments"
@@ -295,6 +351,22 @@ function AdminDashboard() {
 }
 
 /* ---------- Building blocks ---------- */
+
+/** "Continue your claim" when the client left a guided claim unfinished. */
+function DraftClaimBanner() {
+  const { data } = useApi<Page<ClaimIntake>>('/api/v1/claim-intakes?status=open&pageSize=1&sort=-updatedAt');
+  const draft = data?.data[0];
+  if (!draft) return null;
+  return (
+    <div className="alert alert-info draft-banner" role="status">
+      <Icon name="claim" />
+      <div>
+        You have an unfinished claim{draft.productName ? ` on ${draft.productName}` : ''}.{' '}
+        <Link to={`/claims/new?intake=${draft.id}`}>Continue where you left off</Link>
+      </div>
+    </div>
+  );
+}
 
 const policyRow = (p: Policy) => (
   <>

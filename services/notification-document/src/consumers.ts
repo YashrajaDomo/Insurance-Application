@@ -93,6 +93,12 @@ const schemas = {
     approvedAmountMinor: z.number().int().optional(),
     ...money,
   }),
+  ClaimAssessed: z.object({
+    clientId: uuid,
+    claimNumber: z.string(),
+    status: z.enum(['completed', 'unavailable']),
+    recommendation: z.enum(['approve', 'reject', 'needs_more_info']),
+  }),
   ClaimPaid: z.object({ clientId: uuid, claimNumber: z.string(), amountMinor: z.number().int(), ...money }),
   InvoiceIssued: z.object({
     clientId: uuid,
@@ -216,7 +222,8 @@ async function onSimpleEvent(tx: Tx, event: EventEnvelope) {
     clientId: string,
     includeAgents: boolean,
     vars: Record<string, string | undefined>,
-  ) => createNotifications(tx, { event, templateKey, clientId, includeAgents, vars });
+    extra: { includeAdmins?: boolean; excludeClient?: boolean } = {},
+  ) => createNotifications(tx, { event, templateKey, clientId, includeAgents, vars, ...extra });
 
   switch (event.eventType) {
     case 'QuoteCreated': {
@@ -261,12 +268,38 @@ async function onSimpleEvent(tx: Tx, event: EventEnvelope) {
     }
     case 'ClaimSubmitted': {
       const p = schemas.ClaimSubmitted.parse(event.payload);
-      return notify('claim_submitted', p.clientId, true, {
-        claimNumber: p.claimNumber,
-        policyNumber: p.policyNumber,
-        amount: formatMoney(p.claimedAmountMinor, p.currency),
-        incidentDate: p.incidentDate,
-      });
+      // Admins are told about every new claim (AC-CLM-14).
+      return notify(
+        'claim_submitted',
+        p.clientId,
+        true,
+        {
+          claimNumber: p.claimNumber,
+          policyNumber: p.policyNumber,
+          amount: formatMoney(p.claimedAmountMinor, p.currency),
+          incidentDate: p.incidentDate,
+        },
+        { includeAdmins: true },
+      );
+    }
+    case 'ClaimAssessed': {
+      // Admins only: the client never sees the AI recommendation (AC-CLM-13, AC-CLM-14).
+      const p = schemas.ClaimAssessed.parse(event.payload);
+      const label =
+        p.status === 'unavailable'
+          ? 'AI unavailable, manual review needed'
+          : {
+              approve: 'recommends approval',
+              reject: 'recommends rejection',
+              needs_more_info: 'needs more information',
+            }[p.recommendation];
+      return notify(
+        'claim_assessed',
+        p.clientId,
+        false,
+        { claimNumber: p.claimNumber, recommendation: label },
+        { includeAdmins: true, excludeClient: true },
+      );
     }
     case 'ClaimStatusChanged': {
       const p = schemas.ClaimStatusChanged.parse(event.payload);

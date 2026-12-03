@@ -76,7 +76,18 @@ const services = [
   ],
   ['customer-product', 4002, {}],
   ['quote-policy', 4003, { JOBS_ENABLED: 'true' }],
-  ['claims', 4004, {}],
+  [
+    'claims',
+    4004,
+    {
+      ASSESSOR_ENABLED: 'true',
+      ...Object.fromEntries(
+        Object.entries(aiEnv).filter(
+          ([k]) => k.startsWith('AZURE_AI_FOUNDRY_') || k === 'LLM_REASONING_EFFORT',
+        ),
+      ),
+    },
+  ],
   ['payments-billing', 4005, { PAYMENT_PROVIDER: 'mock' }],
   [
     'notification-document',
@@ -85,6 +96,7 @@ const services = [
       EMAIL_PROVIDER: 'mock',
       STORAGE_DIR: path.join(root, '.data/documents'),
       KB_INDEXER_ENABLED: 'true',
+      CLAIM_DOC_ANALYZER_ENABLED: 'true',
       ...aiEnv,
     },
   ],

@@ -25,12 +25,14 @@ export interface ClaimRow {
   created_at: Date | string;
   updated_at: Date | string;
   version: number;
+  /** The guided intake the claim came from (not part of the public claim shape). */
+  intake_id: string | null;
 }
 
 // Dates are selected as text so node-postgres and PGlite return the same `YYYY-MM-DD` string.
 export const CLAIM_COLUMNS = `id, claim_number, client_id, policy_id, policy_number, coverage_code, coverage_limit_minor,
   incident_date::text AS incident_date, description, claimed_amount_minor, currency, status, assessor_id,
-  approved_amount_minor, decision_reason, payment_id, created_by, created_at, updated_at, version`;
+  approved_amount_minor, decision_reason, payment_id, created_by, created_at, updated_at, version, intake_id`;
 
 const iso = (v: Date | string) => new Date(v).toISOString();
 // bigint columns come back as strings from node-postgres; amounts are safe integers.

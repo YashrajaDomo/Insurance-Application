@@ -49,6 +49,19 @@ describe('resolveApiRoute', () => {
     });
   });
 
+  it('[AC-CLM-09] routes claim intakes (slow: AI follow-ups) and assessments to claims', () => {
+    expect(resolveApiRoute('POST', '/api/v1/claim-intakes/x/check')).toMatchObject({
+      service: 'claims',
+      upstreamPath: '/v1/claim-intakes/x/check',
+      slow: true,
+    });
+    expect(resolveApiRoute('GET', '/api/v1/claim-assessments')).toMatchObject({
+      service: 'claims',
+      slow: false,
+    });
+    expect(resolveApiRoute('GET', '/api/v1/claims/x/assessment')).toMatchObject({ service: 'claims' });
+  });
+
   it('[AC-ERR-01] does not match prefixes partially or via Object prototype keys', () => {
     expect(resolveApiRoute('GET', '/api/v1/claimsx')).toBeNull();
     expect(resolveApiRoute('GET', '/api/v1/constructor')).toBeNull();

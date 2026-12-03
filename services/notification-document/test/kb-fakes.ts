@@ -4,7 +4,14 @@
 // by the running service (buildService only uses it when a test passes `ai`).
 import { createHash } from 'node:crypto';
 import JSZip from 'jszip';
-import { AiError, type AiClient, type ChatMessage, type ChatResult } from '../src/knowledge/foundry.js';
+import {
+  AiError,
+  messageText,
+  type AiClient,
+  type ChatMessage,
+  type ChatOptions,
+  type ChatResult,
+} from '@insurance/service-kit';
 import type { DocumentStorage, PutOptions } from '../src/storage.js';
 
 const STOP = new Set(
@@ -28,12 +35,14 @@ export class FakeAi implements AiClient {
   readonly dimensions = 1536;
   /** Every message list sent to the "LLM" — used to prove unauthorised text never reaches it. */
   readonly chatCalls: ChatMessage[][] = [];
+  /** Options of every chat call (e.g. JSON mode for claim-document reading). */
+  readonly chatOptions: (ChatOptions | undefined)[] = [];
   embedCalls = 0;
   embeddedTexts = 0;
   failEmbed: AiError | undefined;
   failChat: AiError | undefined;
   answer = (messages: ChatMessage[]) =>
-    `Based on the documents [1]. ${messages.at(-1)!.content.includes('[2]') ? 'Also [2].' : ''}`;
+    `Based on the documents [1]. ${messageText(messages.at(-1)!).includes('[2]') ? 'Also [2].' : ''}`;
 
   embeddingProblem() {
     return undefined;
@@ -47,8 +56,9 @@ export class FakeAi implements AiClient {
     this.embeddedTexts += texts.length;
     return texts.map((t) => bagOfWordsVector(t, this.dimensions));
   }
-  async chat(messages: ChatMessage[]): Promise<ChatResult> {
+  async chat(messages: ChatMessage[], options?: ChatOptions): Promise<ChatResult> {
     this.chatCalls.push(messages);
+    this.chatOptions.push(options);
     if (this.failChat) throw this.failChat;
     return { content: this.answer(messages), model: this.chatModel, finishReason: 'stop' };
   }
@@ -56,7 +66,7 @@ export class FakeAi implements AiClient {
   allPromptText(): string {
     return this.chatCalls
       .flat()
-      .map((m) => m.content)
+      .map((m) => messageText(m))
       .join('\n');
   }
 }

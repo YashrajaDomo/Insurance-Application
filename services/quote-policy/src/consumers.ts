@@ -110,6 +110,14 @@ async function onPaymentSucceeded(tx: Tx, event: EventEnvelope, logger: Logger) 
     correlationId: event.correlationId,
     details: { paymentId: pay.paymentId, ...dates },
   });
+  // Product line from the product snapshot, so claims can ask for the right documents (AC-CLM-10).
+  const product = await tx.one<{ line: string | null }>(
+    `SELECT snapshot->>'line' AS line FROM products WHERE product_id = $1`,
+    [policy.product_id],
+  );
+  const productLine = ['auto', 'home', 'travel', 'life', 'health'].includes(product?.line ?? '')
+    ? product!.line!
+    : undefined;
   await enqueueEvent(
     tx,
     makeEvent(
@@ -124,6 +132,7 @@ async function onPaymentSucceeded(tx: Tx, event: EventEnvelope, logger: Logger) 
           clientId: policy.client_id,
           productId: policy.product_id,
           productName: policy.product_name,
+          ...(productLine ? { productLine } : {}),
           premiumMinor: policy.premium_minor,
           currency: policy.currency,
           ...dates,

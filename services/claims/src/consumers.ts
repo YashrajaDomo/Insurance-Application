@@ -1,4 +1,4 @@
-// Event consumers: identity/policy/document projections and the claim payout step
+// Event consumers: identity/policy/customer/document projections, AI document facts, and the claim payout step
 // (PaymentSucceeded{kind=claim_payout} moves an approved claim to paid).
 // Every handler runs once per event (consumeOnce); stale or impossible events are logged no-ops.
 import {
@@ -25,7 +25,26 @@ interface PolicyActivatedPayload {
   currency: string;
   effectiveDate: string;
   expiryDate: string;
-  coverages: { code: string; name: string; limitMinor: number }[];
+  coverages: { code: string; name: string; limitMinor: number; deductibleMinor?: number }[];
+  productName?: string;
+  productLine?: string;
+}
+
+interface CustomerUpdatedPayload {
+  clientId: string;
+  fullName: string;
+  profileComplete: boolean;
+}
+
+interface ClaimDocumentAnalyzedPayload {
+  documentId: string;
+  ownerClientId: string;
+  status: string;
+  documentType: string;
+  facts: Record<string, unknown>;
+  issues: string[];
+  confidence?: number;
+  model?: string;
 }
 
 interface PolicyEndedPayload {
@@ -67,13 +86,20 @@ async function onIdentityChanged(tx: Tx, event: EventEnvelope) {
 
 async function onPolicyActivated(tx: Tx, event: EventEnvelope) {
   const p = event.payload as unknown as PolicyActivatedPayload;
-  const coverages = p.coverages.map((c) => ({ code: c.code, name: c.name, limitMinor: c.limitMinor }));
+  const coverages = p.coverages.map((c) => ({
+    code: c.code,
+    name: c.name,
+    limitMinor: c.limitMinor,
+    ...(c.deductibleMinor === undefined ? {} : { deductibleMinor: c.deductibleMinor }),
+  }));
   await tx.query(
-    `INSERT INTO policy_projection (policy_id, policy_number, client_id, status, effective_date, expiry_date, currency, coverages, source_version)
-     VALUES ($1, $2, $3, 'active', $4, $5, $6, $7, $8)
+    `INSERT INTO policy_projection (policy_id, policy_number, client_id, status, effective_date, expiry_date, currency, coverages,
+       source_version, product_name, product_line)
+     VALUES ($1, $2, $3, 'active', $4, $5, $6, $7, $8, $9, $10)
      ON CONFLICT (policy_id) DO UPDATE SET policy_number = EXCLUDED.policy_number, client_id = EXCLUDED.client_id, status = 'active',
        effective_date = EXCLUDED.effective_date, expiry_date = EXCLUDED.expiry_date, currency = EXCLUDED.currency,
-       coverages = EXCLUDED.coverages, source_version = EXCLUDED.source_version, updated_at = now()
+       coverages = EXCLUDED.coverages, source_version = EXCLUDED.source_version, product_name = EXCLUDED.product_name,
+       product_line = EXCLUDED.product_line, updated_at = now()
      WHERE policy_projection.source_version < EXCLUDED.source_version`,
     [
       p.policyId,
@@ -84,6 +110,44 @@ async function onPolicyActivated(tx: Tx, event: EventEnvelope) {
       p.currency,
       JSON.stringify(coverages),
       event.aggregateVersion,
+      p.productName ?? null,
+      p.productLine ?? null,
+    ],
+  );
+}
+
+/** Client names for the document name check of the AI assessment (AC-CLM-12). */
+async function onCustomerUpdated(tx: Tx, event: EventEnvelope) {
+  const p = event.payload as unknown as CustomerUpdatedPayload;
+  await tx.query(
+    `INSERT INTO customer_projection (client_id, full_name, profile_complete, source_version) VALUES ($1, $2, $3, $4)
+     ON CONFLICT (client_id) DO UPDATE SET full_name = EXCLUDED.full_name, profile_complete = EXCLUDED.profile_complete,
+       source_version = EXCLUDED.source_version, updated_at = now()
+     WHERE customer_projection.source_version < EXCLUDED.source_version`,
+    [p.clientId, p.fullName, p.profileComplete, event.aggregateVersion],
+  );
+}
+
+/** AI-read facts of a claim document (AC-CLM-11); the latest analysis wins. */
+async function onClaimDocumentAnalyzed(tx: Tx, event: EventEnvelope) {
+  const p = event.payload as unknown as ClaimDocumentAnalyzedPayload;
+  await tx.query(
+    `INSERT INTO document_analysis (document_id, owner_client_id, status, document_type, facts, issues, confidence, model, analyzed_at)
+     VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8, $9)
+     ON CONFLICT (document_id) DO UPDATE SET status = EXCLUDED.status, document_type = EXCLUDED.document_type,
+       facts = EXCLUDED.facts, issues = EXCLUDED.issues, confidence = EXCLUDED.confidence, model = EXCLUDED.model,
+       analyzed_at = EXCLUDED.analyzed_at
+     WHERE document_analysis.analyzed_at <= EXCLUDED.analyzed_at`,
+    [
+      p.documentId,
+      p.ownerClientId,
+      p.status,
+      p.documentType,
+      JSON.stringify(p.facts ?? {}),
+      JSON.stringify(p.issues ?? []),
+      p.confidence ?? null,
+      p.model ?? null,
+      event.occurredAt,
     ],
   );
 }
@@ -211,6 +275,8 @@ export async function subscribeConsumers(db: Db, bus: EventBus, logger: Logger):
       'PolicyExpired',
       'DocumentUploaded',
       'PaymentSucceeded',
+      'CustomerUpdated',
+      'ClaimDocumentAnalyzed',
     ],
     handler: async (event) => {
       await consumeOnce(db, CONSUMER, event, async (tx) => {
@@ -227,6 +293,10 @@ export async function subscribeConsumers(db: Db, bus: EventBus, logger: Logger):
             return onDocumentUploaded(tx, event);
           case 'PaymentSucceeded':
             return onPaymentSucceeded(tx, event, logger);
+          case 'CustomerUpdated':
+            return onCustomerUpdated(tx, event);
+          case 'ClaimDocumentAnalyzed':
+            return onClaimDocumentAnalyzed(tx, event);
         }
       });
     },

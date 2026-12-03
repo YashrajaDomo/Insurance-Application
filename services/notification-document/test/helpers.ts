@@ -183,6 +183,14 @@ export function fixtures(clientId: string = ID.carol, policyId: string = POLICY_
       claimedAmountMinor: 150_000,
       currency: 'USD',
     },
+    ClaimAssessed: {
+      claimId: CLAIM_ID,
+      claimNumber: 'CLM-2026-000001',
+      clientId,
+      status: 'completed',
+      recommendation: 'approve',
+      confidence: 0.8,
+    },
     ClaimStatusChanged: {
       claimId: CLAIM_ID,
       claimNumber: 'CLM-2026-000001',
@@ -243,8 +251,8 @@ export function fixtures(clientId: string = ID.carol, policyId: string = POLICY_
   };
 }
 
-/** Event type -> [templateKey, notifies assigned agents?] */
-export const EXPECTED: Record<string, [string, boolean]> = {
+/** Event type -> [templateKey, notifies assigned agents?, notifies admins?]. ClaimAssessed (admins only) is tested separately. */
+export const EXPECTED: Record<string, [string, boolean, boolean?]> = {
   QuoteCreated: ['quote_created', false],
   QuoteConverted: ['quote_converted', false],
   PolicySubmitted: ['policy_submitted', true],
@@ -252,7 +260,7 @@ export const EXPECTED: Record<string, [string, boolean]> = {
   PolicyActivated: ['policy_activated', true],
   PolicyCancelled: ['policy_cancelled', true],
   PolicyExpired: ['policy_expired', true],
-  ClaimSubmitted: ['claim_submitted', true],
+  ClaimSubmitted: ['claim_submitted', true, true],
   ClaimStatusChanged: ['claim_status_changed', true],
   ClaimPaid: ['claim_paid', true],
   InvoiceIssued: ['invoice_issued', false],

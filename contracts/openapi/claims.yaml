@@ -273,6 +273,431 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /v1/claim-intakes:
+    post:
+      operationId: createClaimIntake
+      tags:
+        - claim-intake
+      summary: 'Start a guided claim: client for self, agent for an assigned client; admins 403 (AC-CLM-09/16)'
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateIntakeRequest'
+      responses:
+        '201':
+          description: Intake created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimIntake'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    get:
+      operationId: listClaimIntakes
+      tags:
+        - claim-intake
+      summary: Intakes visible to the caller; admins see all, i.e. claims in progress (AC-CLM-14)
+      security:
+        - bearerAuth: []
+      parameters:
+        - &a3
+          $ref: '#/components/parameters/Page'
+        - &a4
+          $ref: '#/components/parameters/PageSize'
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - createdAt
+              - -createdAt
+              - updatedAt
+              - -updatedAt
+              - status
+              - -status
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - open
+              - submitted
+              - abandoned
+        - name: clientId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Page of intakes
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                  - page
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ClaimIntake'
+                  page:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+  /v1/claim-intakes/{id}:
+    parameters:
+      - &a1
+        $ref: '#/components/parameters/IntakeId'
+    get:
+      operationId: getClaimIntake
+      tags:
+        - claim-intake
+      summary: Intake with steps, tailored document checklist and the reader's neutral findings; no AI verdict
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Intake
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimIntake'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updateClaimIntake
+      tags:
+        - claim-intake
+      summary: Save answers of one or more steps (only while open)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateIntakeRequest'
+      responses:
+        '200':
+          description: Updated intake
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimIntake'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/claim-intakes/{id}/documents:
+    parameters:
+      - *a1
+    post:
+      operationId: addClaimIntakeDocument
+      tags:
+        - claim-intake
+      summary: Attach a claim_evidence document uploaded for this intake (409 while the upload is still being processed)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddEvidenceRequest'
+      responses:
+        '201':
+          description: Document attached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimIntake'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/claim-intakes/{id}/documents/{documentId}:
+    parameters:
+      - *a1
+      - name: documentId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      operationId: removeClaimIntakeDocument
+      tags:
+        - claim-intake
+      summary: Detach a document from the intake
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Updated intake
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimIntake'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/claim-intakes/{id}/check:
+    parameters:
+      - *a1
+    post:
+      operationId: checkClaimIntake
+      tags:
+        - claim-intake
+      summary: 'Readiness check: client-visible checks and AI follow-up questions; never a verdict (AC-CLM-10)'
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Readiness
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntakeCheck'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/claim-intakes/{id}/submit:
+    parameters:
+      - *a1
+    post:
+      operationId: submitClaimIntake
+      tags:
+        - claim-intake
+      summary: Submit as an ordinary claim and queue the AI assessment for admins; idempotent (AC-CLM-09)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitIntakeRequest'
+      responses:
+        '200':
+          description: Already submitted (replay); Idempotent-Replayed header set
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimIntake'
+        '201':
+          description: Submitted; emits ClaimSubmitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimIntake'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/claim-intakes/{id}/abandon:
+    parameters:
+      - *a1
+    post:
+      operationId: abandonClaimIntake
+      tags:
+        - claim-intake
+      summary: Abandon an open intake
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Abandoned intake
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimIntake'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/claims/{id}/assessment:
+    parameters:
+      - &a2
+        $ref: '#/components/parameters/ClaimId'
+    get:
+      operationId: getClaimAssessment
+      tags:
+        - claim-assessment
+      summary: Advisory AI assessment; admins only, 404 for everyone else (AC-CLM-12/13)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Assessment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimAssessment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/claims/{id}/assessment/rerun:
+    parameters:
+      - *a2
+    post:
+      operationId: rerunClaimAssessment
+      tags:
+        - claim-assessment
+      summary: Queue a fresh assessment of an open claim (admins only)
+      security:
+        - bearerAuth: []
+      responses:
+        '202':
+          description: Queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimAssessment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/claim-assessments:
+    get:
+      operationId: listClaimAssessments
+      tags:
+        - claim-assessment
+      summary: Admin decision queue with the AI recommendation (AC-CLM-14)
+      security:
+        - bearerAuth: []
+      parameters:
+        - *a3
+        - *a4
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - requestedAt
+              - -requestedAt
+              - assessedAt
+              - -assessedAt
+              - claimedAmountMinor
+              - -claimedAmountMinor
+              - confidence
+              - -confidence
+        - name: claimStatus
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - open
+              - submitted
+              - under_review
+              - approved
+              - rejected
+              - paid
+        - name: recommendation
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/Recommendation'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/AssessmentStatus'
+      responses:
+        '200':
+          description: Page of assessments (summary fields)
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                  - page
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ClaimAssessmentSummary'
+                  page:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /v1/audit-logs:
     get:
       operationId: listAuditLogs
@@ -349,6 +774,11 @@ components:
       required: false
       description: 'Expected claim version, e.g. `"3"`; mismatch => 409 CONFLICT.'
       schema: { type: string, maxLength: 20 }
+    IntakeId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
   responses:
     BadRequest:
       description: VALIDATION_FAILED
@@ -642,3 +1072,641 @@ components:
         outcome: { type: string, enum: [success, denied, failure] }
         correlationId: { type: string }
         details: { type: object }
+    CreateIntakeRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        clientId:
+          type: string
+          format: uuid
+          description: Required for agents; a client may only name themself.
+        policyId:
+          type: string
+          format: uuid
+    UpdateIntakeRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        policyId:
+          type: string
+          format: uuid
+          description: Changing the policy clears the coverage and the policy review.
+        coverageCode:
+          type: string
+          minLength: 1
+          maxLength: 32
+        incidentDate:
+          type: string
+          format: date
+        description:
+          type: string
+          minLength: 1
+          maxLength: 5000
+        claimedAmountMinor:
+          type: integer
+          minimum: 1
+        personalInfoConfirmed:
+          type: boolean
+          enum:
+            - true
+        policyReviewed:
+          type: boolean
+          enum:
+            - true
+        priorClaimsAnswer:
+          type: string
+          enum:
+            - none
+            - related
+            - unrelated
+        priorClaimsNote:
+          type: string
+          maxLength: 1000
+        followUpAnswers:
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - question
+              - answer
+            properties:
+              question:
+                type: string
+                minLength: 1
+                maxLength: 300
+              answer:
+                type: string
+                minLength: 1
+                maxLength: 1000
+    SubmitIntakeRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - declaration
+      properties:
+        declaration:
+          type: boolean
+          enum:
+            - true
+          description: The claimant confirms the information is true.
+    IntakeStep:
+      type: string
+      enum:
+        - policy
+        - personal_info
+        - policy_review
+        - incident
+        - documents
+        - history
+    ChecklistItem:
+      type: object
+      additionalProperties: false
+      required:
+        - key
+        - label
+        - required
+        - state
+        - documentIds
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        required:
+          type: boolean
+        hint:
+          type: string
+        state:
+          type: string
+          enum:
+            - satisfied
+            - missing
+            - pending
+        documentIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+    IntakeDocument:
+      type: object
+      additionalProperties: false
+      required:
+        - documentId
+        - fileName
+        - contentType
+        - readStatus
+        - documentType
+        - documentDate
+        - totalAmountMinor
+        - currency
+        - issues
+      properties:
+        documentId:
+          type: string
+          format: uuid
+        fileName:
+          type: string
+        contentType:
+          type:
+            - string
+            - 'null'
+        readStatus:
+          type: string
+          enum:
+            - reading
+            - analyzed
+            - unreadable
+            - not_analyzed
+            - failed
+        documentType:
+          type: string
+        documentDate:
+          type:
+            - string
+            - 'null'
+          format: date
+        totalAmountMinor:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+        currency:
+          type:
+            - string
+            - 'null'
+        issues:
+          type: array
+          items:
+            type: string
+    ClaimIntake:
+      type: object
+      additionalProperties: false
+      description: Client-facing draft. Never contains an AI recommendation (AC-CLM-10/13).
+      required:
+        - id
+        - clientId
+        - status
+        - policyId
+        - policyNumber
+        - productName
+        - productLine
+        - coverageCode
+        - coverageName
+        - coverageLimitMinor
+        - deductibleMinor
+        - currency
+        - incidentDate
+        - description
+        - claimedAmountMinor
+        - personalInfoConfirmedAt
+        - policyReviewedAt
+        - priorClaimsAnswer
+        - priorClaimsNote
+        - followUps
+        - documents
+        - checklist
+        - steps
+        - nextStep
+        - claimId
+        - claimNumber
+        - submittedAt
+        - createdBy
+        - version
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        clientId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - open
+            - submitted
+            - abandoned
+        policyId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        policyNumber:
+          type:
+            - string
+            - 'null'
+        productName:
+          type:
+            - string
+            - 'null'
+        productLine:
+          type:
+            - string
+            - 'null'
+          enum:
+            - auto
+            - home
+            - travel
+            - life
+            - health
+            - null
+        coverageCode:
+          type:
+            - string
+            - 'null'
+        coverageName:
+          type:
+            - string
+            - 'null'
+        coverageLimitMinor:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+        deductibleMinor:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+        currency:
+          type:
+            - string
+            - 'null'
+        incidentDate:
+          type:
+            - string
+            - 'null'
+          format: date
+        description:
+          type:
+            - string
+            - 'null'
+        claimedAmountMinor:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+        personalInfoConfirmedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        policyReviewedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        priorClaimsAnswer:
+          type:
+            - string
+            - 'null'
+          enum:
+            - none
+            - related
+            - unrelated
+            - null
+        priorClaimsNote:
+          type:
+            - string
+            - 'null'
+        followUps:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - question
+              - answer
+            properties:
+              question:
+                type: string
+              answer:
+                type:
+                  - string
+                  - 'null'
+        documents:
+          type: array
+          items:
+            $ref: '#/components/schemas/IntakeDocument'
+        checklist:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChecklistItem'
+        steps:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - step
+              - done
+            properties:
+              step:
+                $ref: '#/components/schemas/IntakeStep'
+              done:
+                type: boolean
+        nextStep:
+          type:
+            - string
+            - 'null'
+          enum:
+            - policy
+            - personal_info
+            - policy_review
+            - incident
+            - documents
+            - history
+            - null
+        claimId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        claimNumber:
+          type:
+            - string
+            - 'null'
+        submittedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        createdBy:
+          type: string
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    IntakeCheck:
+      type: object
+      additionalProperties: false
+      required:
+        - ready
+        - blockers
+        - checks
+        - followUps
+        - assistant
+        - intake
+      properties:
+        ready:
+          type: boolean
+        blockers:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - path
+              - message
+            properties:
+              path:
+                type: string
+              message:
+                type: string
+        checks:
+          type: array
+          description: Client-visible checks only (eligibility, limit, documents).
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - key
+              - label
+              - result
+              - detail
+            properties:
+              key:
+                type: string
+              label:
+                type: string
+              result:
+                type: string
+                enum:
+                  - pass
+                  - warn
+                  - fail
+              detail:
+                type: string
+        followUps:
+          type: array
+          maxItems: 10
+          items:
+            type: string
+        assistant:
+          type: string
+          enum:
+            - ai
+            - unavailable
+        intake:
+          $ref: '#/components/schemas/ClaimIntake'
+    Recommendation:
+      type: string
+      enum:
+        - approve
+        - reject
+        - needs_more_info
+    AssessmentStatus:
+      type: string
+      enum:
+        - queued
+        - running
+        - completed
+        - unavailable
+        - failed
+    ClaimAssessmentSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - claimId
+        - claimNumber
+        - clientId
+        - claimStatus
+        - claimedAmountMinor
+        - currency
+        - status
+        - recommendation
+        - confidence
+        - suggestedAmountMinor
+        - summary
+        - assessedAt
+        - requestedAt
+        - adminDecision
+        - followedAi
+        - decidedBy
+        - decidedAt
+      properties:
+        claimId: &a1
+          type: string
+          format: uuid
+        claimNumber: &a2
+          type: string
+        clientId: &a3
+          type: string
+          format: uuid
+        claimStatus: &a4
+          $ref: '#/components/schemas/ClaimStatus'
+        claimedAmountMinor: &a5
+          type: integer
+          minimum: 1
+        currency: &a6
+          type: string
+        status: &a7
+          $ref: '#/components/schemas/AssessmentStatus'
+        recommendation: &a8
+          type:
+            - string
+            - 'null'
+          enum:
+            - approve
+            - reject
+            - needs_more_info
+            - null
+        confidence: &a9
+          type:
+            - number
+            - 'null'
+          minimum: 0
+          maximum: 1
+        suggestedAmountMinor: &a10
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+        summary: &a11
+          type:
+            - string
+            - 'null'
+        assessedAt: &a12
+          type:
+            - string
+            - 'null'
+          format: date-time
+        requestedAt: &a13
+          type: string
+          format: date-time
+        adminDecision: &a14
+          type:
+            - string
+            - 'null'
+          enum:
+            - approve
+            - reject
+            - null
+        followedAi: &a15
+          type:
+            - boolean
+            - 'null'
+          description: Whether the admin's decision matched the AI recommendation (AC-CLM-15).
+        decidedBy: &a16
+          type:
+            - string
+            - 'null'
+        decidedAt: &a17
+          type:
+            - string
+            - 'null'
+          format: date-time
+    ClaimAssessment:
+      type: object
+      additionalProperties: false
+      description: Advisory only; the admin's decision is final (AC-CLM-15).
+      required:
+        - claimId
+        - claimNumber
+        - clientId
+        - claimStatus
+        - claimedAmountMinor
+        - currency
+        - status
+        - recommendation
+        - confidence
+        - suggestedAmountMinor
+        - summary
+        - assessedAt
+        - requestedAt
+        - adminDecision
+        - followedAi
+        - decidedBy
+        - decidedAt
+        - reasons
+        - concerns
+        - checks
+        - documents
+        - history
+        - model
+        - lastError
+      properties:
+        claimId: *a1
+        claimNumber: *a2
+        clientId: *a3
+        claimStatus: *a4
+        claimedAmountMinor: *a5
+        currency: *a6
+        status: *a7
+        recommendation: *a8
+        confidence: *a9
+        suggestedAmountMinor: *a10
+        summary: *a11
+        assessedAt: *a12
+        requestedAt: *a13
+        adminDecision: *a14
+        followedAi: *a15
+        decidedBy: *a16
+        decidedAt: *a17
+        reasons:
+          type: array
+          items:
+            type: string
+        concerns:
+          type: array
+          items:
+            type: string
+        checks:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - key
+              - label
+              - result
+              - detail
+              - clientVisible
+            properties:
+              key:
+                type: string
+              label:
+                type: string
+              result:
+                type: string
+                enum:
+                  - pass
+                  - warn
+                  - fail
+              detail:
+                type: string
+              clientVisible:
+                type: boolean
+        documents:
+          type: array
+          items:
+            type: object
+        history:
+          type: object
+        model:
+          type:
+            - string
+            - 'null'
+        lastError:
+          type:
+            - string
+            - 'null'

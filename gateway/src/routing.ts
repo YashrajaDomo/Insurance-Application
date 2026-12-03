@@ -18,6 +18,8 @@ export const ROUTES: Record<string, Service> = {
   policies: 'quote',
   'underwriting-rules': 'quote',
   claims: 'claims',
+  'claim-intakes': 'claims',
+  'claim-assessments': 'claims',
   invoices: 'payments',
   payments: 'payments',
   refunds: 'payments',
@@ -33,7 +35,7 @@ export const ROUTES: Record<string, Service> = {
 /** Prefixes whose uploads may be up to 11 MiB (one 10 MiB file plus multipart framing). */
 const UPLOAD_PREFIXES = new Set(['documents', 'knowledge-base']);
 /** Prefixes that call the LLM and therefore get the longer AI upstream timeout. */
-const SLOW_PREFIXES = new Set(['assistant']);
+const SLOW_PREFIXES = new Set(['assistant', 'claim-intakes']);
 
 export const MiB = 1024 * 1024;
 

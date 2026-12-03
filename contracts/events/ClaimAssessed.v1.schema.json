@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ClaimAssessed.v1.schema.json",
+  "title": "ClaimAssessed v1 payload",
+  "description": "An AI assessment of a submitted claim finished (AC-CLM-12). Advisory only: the claim status is unchanged and an admin decides (AC-CLM-15). Used to notify admins (AC-CLM-14).",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "claimId": { "type": "string", "format": "uuid" },
+    "claimNumber": { "type": "string", "maxLength": 32 },
+    "clientId": { "type": "string", "format": "uuid" },
+    "status": { "enum": ["completed", "unavailable"] },
+    "recommendation": { "enum": ["approve", "reject", "needs_more_info"] },
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1 }
+  },
+  "required": ["claimId", "claimNumber", "clientId", "status", "recommendation"]
+}

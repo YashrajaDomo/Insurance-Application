@@ -117,6 +117,16 @@ export const TEMPLATES: TemplateDefinition[] = [
     inAppBody: 'Claim {{claimNumber}} for {{clientName}} was submitted ({{amount}}).',
   },
   {
+    key: 'claim_assessed',
+    category: 'claim',
+    placeholders: [...COMMON, 'claimNumber', 'recommendation'],
+    subject: 'AI assessment ready for claim {{claimNumber}}',
+    emailBody:
+      '<p>Hello {{recipientName}},</p><p>The AI assessment of claim {{claimNumber}} for {{clientName}} is ready: {{recommendation}}. It is a recommendation only; your decision is needed.</p>',
+    inAppBody:
+      'AI assessment ready for claim {{claimNumber}} ({{clientName}}): {{recommendation}}. Your decision is needed.',
+  },
+  {
     key: 'claim_status_changed',
     category: 'claim',
     placeholders: [...COMMON, 'claimNumber', 'from', 'to', 'reason', 'amount'],

@@ -83,6 +83,24 @@ npx tsx scripts/kb/live-check.ts      # Optional: end-to-end check against the r
 
 Ask questions on the **Assistant** page. Admins manage documents on the **Knowledge Base** page. The automated tests use a deterministic stand-in for the AI service, so they need no Azure access.
 
+## AI claim intake and admin-in-the-loop decisions
+
+Clients (and agents for their clients) file claims through a **guided chat** at *Claims → New claim* (AC-CLM-09 to AC-CLM-16 in the [requirements](docs/requirements.md)). The claims assistant asks one thing at a time and saves the draft after every answer, so a refresh resumes it:
+
+1. **Policy and cover** to claim on.
+2. **Personal details**: confirm them or update the profile.
+3. **Policy review**: cover, limit, deductible and period.
+4. **What happened**: date, description and amount, checked against the limit.
+5. **Supporting documents**: a checklist tailored to the policy type (hospital bill and discharge summary for health, death certificate for life, repair estimate, photos and registration for motor, police report for theft, and so on). Files are dropped in several at a time, and the AI reads each one (PDF text, or the image itself) and says what it found, or asks for a clearer copy.
+6. **Previous claims**: the claim history is shown and the client says whether this incident was claimed before.
+7. **Review**: a readiness check with the AI's follow-up questions, then the declaration and submit.
+
+After submission the claims service assesses the claim in the background. It runs deterministic checks (cover, limit, period, documents, name and date consistency, documented amount, early claim, duplicates, claim history) and asks the AI for an **approve / reject / needs more information recommendation with reasons**. Admins are notified and see the recommendation on the claim and on the dashboard queue.
+
+**The AI never decides.** The client never sees the recommendation, and the claim status only changes when an admin assigns and decides as before. The admin's decision is recorded next to the AI recommendation (`followed_ai`), and going against it shows a warning but is always allowed. Without Azure AI configured, everything still works: documents are marked "not analysed" for a human to check, and the assessment is a rules-only result.
+
+To try it against your Azure AI configuration with the app running (`npm run dev`), run `npx tsx scripts/claims-ai-live-check.ts`. It buys a policy as carol, files a guided claim with a generated repair estimate and registration certificate (add `--photo <png>` for a damage photo), prints what the AI read and asked, submits, and shows the admin-only assessment and the recorded admin decision.
+
 ## Project layout
 
 - `frontend/`: React SPA, built with Vite and served by unprivileged Nginx.

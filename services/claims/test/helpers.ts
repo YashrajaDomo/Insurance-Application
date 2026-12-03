@@ -1,7 +1,13 @@
 // Test setup for the claims service: boots it in-process (PGlite + in-memory bus), seeds users via
 // IdentityChanged, and offers small helpers to publish policy/document/payment events and call the API.
 import { randomUUID, createHash } from 'node:crypto';
-import { InMemoryBroker, makeEvent, type EventEnvelope, type Role } from '@insurance/service-kit';
+import {
+  InMemoryBroker,
+  makeEvent,
+  type AiClient,
+  type EventEnvelope,
+  type Role,
+} from '@insurance/service-kit';
 import { createTestAuth, testEnv } from '@insurance/service-kit/testing';
 import { buildService } from '../src/app.js';
 
@@ -20,10 +26,15 @@ export function isoDate(offsetDays: number): string {
   return new Date(Date.now() + offsetDays * 86_400_000).toISOString().slice(0, 10);
 }
 
-export async function setup() {
+export async function setup(opts: { ai?: AiClient } = {}) {
   const broker = new InMemoryBroker();
   const auth = await createTestAuth();
-  const { app, runtime } = await buildService({ env: testEnv('claims'), broker, verifier: auth.verifier });
+  const { app, runtime, assessor } = await buildService({
+    env: testEnv('claims'),
+    broker,
+    verifier: auth.verifier,
+    ...(opts.ai ? { ai: opts.ai } : {}),
+  });
   const versions = new Map<string, number>();
 
   /** Publishes an event into the broker (as another service would) and waits for the consumers. */
@@ -94,11 +105,12 @@ export async function setup() {
     return payload;
   }
 
-  function documentPayload(ownerClientId: string, kind = 'claim_evidence') {
+  function documentPayload(ownerClientId: string, kind = 'claim_evidence', relatedId?: string) {
     return {
       documentId: randomUUID(),
       ownerClientId,
       kind,
+      ...(relatedId ? { relatedId } : {}),
       fileName: 'photo.png',
       contentType: 'image/png',
       sizeBytes: 1234,
@@ -106,10 +118,39 @@ export async function setup() {
     };
   }
 
-  async function uploadDocument(ownerClientId: string, kind = 'claim_evidence') {
-    const payload = documentPayload(ownerClientId, kind);
+  async function uploadDocument(ownerClientId: string, kind = 'claim_evidence', relatedId?: string) {
+    const payload = documentPayload(ownerClientId, kind, relatedId);
     await publish('DocumentUploaded', 'document', payload.documentId, payload);
     return payload.documentId;
+  }
+
+  /** The AI reader's result for a document (ClaimDocumentAnalyzed from notification-document). */
+  async function analyzeDocument(
+    documentId: string,
+    ownerClientId: string,
+    documentType: string,
+    facts: object = {},
+    status: 'analyzed' | 'unreadable' | 'not_analyzed' | 'failed' = 'analyzed',
+    issues: string[] = [],
+  ) {
+    return publish(
+      'ClaimDocumentAnalyzed',
+      'document',
+      documentId,
+      { documentId, ownerClientId, status, documentType, facts, issues },
+      2,
+    );
+  }
+
+  async function customerUpdated(key: UserKey, fullName: string, profileComplete = true) {
+    const u = USERS[key];
+    return publish('CustomerUpdated', 'customer', u.userId, {
+      clientId: u.userId,
+      email: `${key}@insure.local`,
+      fullName,
+      profileComplete,
+      change: 'updated',
+    });
   }
 
   async function paymentSucceeded(
@@ -131,7 +172,7 @@ export async function setup() {
   }
 
   async function call(
-    method: 'GET' | 'POST' | 'PATCH',
+    method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
     url: string,
     as?: UserKey,
     body?: unknown,
@@ -196,6 +237,7 @@ export async function setup() {
   return {
     app,
     runtime,
+    assessor,
     broker,
     auth,
     publish,
@@ -204,6 +246,8 @@ export async function setup() {
     activatePolicy,
     documentPayload,
     uploadDocument,
+    analyzeDocument,
+    customerUpdated,
     paymentSucceeded,
     call,
     producedEvents,

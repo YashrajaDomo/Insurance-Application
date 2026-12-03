@@ -170,6 +170,12 @@ services:
       SERVICE_NAME: claims
       PORT: 4004
       DATABASE_URL: postgres://claims:${CLAIMS_DB_PASSWORD:?}@postgres:5432/claims
+      # AI claim assessment (AC-CLM-12); without these the assessor stores rules-only results.
+      ASSESSOR_ENABLED: 'true'
+      AZURE_AI_FOUNDRY_ENDPOINT: ${AZURE_AI_FOUNDRY_ENDPOINT:-}
+      AZURE_AI_FOUNDRY_API_KEY: ${AZURE_AI_FOUNDRY_API_KEY:-}
+      AZURE_AI_FOUNDRY_MODEL_ID: ${AZURE_AI_FOUNDRY_MODEL_ID:-}
+      LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT:-}
     ports: ['127.0.0.1:4004:4004']
     healthcheck:
       {
@@ -216,6 +222,7 @@ services:
       DISPATCHER_ENABLED: 'true'
       # Knowledge base / AI assistant. Unset Azure values leave the feature visibly "not configured".
       KB_INDEXER_ENABLED: 'true'
+      CLAIM_DOC_ANALYZER_ENABLED: 'true'
       AZURE_STORAGE_CONNECTION_STRING: ${AZURE_STORAGE_CONNECTION_STRING:-}
       AZURE_STORAGE_ACCOUNT_URL: ${AZURE_STORAGE_ACCOUNT_URL:-}
       AZURE_STORAGE_CONTAINER: ${AZURE_STORAGE_CONTAINER:-insurance-documents}

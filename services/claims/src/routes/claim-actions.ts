@@ -31,6 +31,7 @@ import {
   type ClaimRow,
 } from '../claim-store.js';
 import { loadAccessibleClaim, requireRoleAudited } from './access.js';
+import { recordAdminDecision } from './assessments.js';
 
 const idParams = z.object({ id: z.uuid() }).strict();
 const evidenceBody = z.object({ documentId: z.uuid() }).strict();
@@ -218,9 +219,10 @@ export function registerClaimActionRoutes(app: FastifyInstance, db: Db): void {
   });
 
   // Approve or reject a claim under review (AC-CLM-03).
+  // The admin's decision is final; it is recorded beside the AI recommendation, if any (AC-CLM-15).
   app.post('/v1/claims/:id/decision', async (req) => {
     const { id } = parse(idParams, req.params);
-    await requireRoleAudited(db, req, 'claim.decide', id, 'admin');
+    const p = await requireRoleAudited(db, req, 'claim.decide', id, 'admin');
     const body = parse(decisionBody, req.body);
     if (body.decision === 'approve' && body.approvedAmountMinor === undefined) {
       throwIfErrors([{ path: 'approvedAmountMinor', message: 'is required to approve' }]);
@@ -250,6 +252,7 @@ export function registerClaimActionRoutes(app: FastifyInstance, db: Db): void {
         assertTransition(claim.status, 'rejected');
         await changeStatus(tx, req, claim, 'rejected', { reason: body.reason }, 'claim.reject');
       }
+      await recordAdminDecision(tx, id, body.decision, p.userId);
       return claimDetail(tx, id);
     });
   });

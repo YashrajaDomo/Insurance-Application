@@ -33,6 +33,24 @@ const tone: Record<string, Tone> = {
   deactivated: 'danger',
   denied: 'danger',
   failure: 'danger',
+  // Claim intake and AI assessment (admin-facing recommendation tones).
+  abandoned: 'neutral',
+  approve: 'success',
+  reject: 'danger',
+  needs_more_info: 'warning',
+  queued: 'info',
+  running: 'info',
+  completed: 'success',
+  unavailable: 'neutral',
+  reading: 'info',
+  analyzed: 'success',
+  unreadable: 'danger',
+  not_analyzed: 'neutral',
+  satisfied: 'success',
+  missing: 'danger',
+  pass: 'success',
+  warn: 'warning',
+  fail: 'danger',
 };
 
 export function StatusBadge({ status }: { status: string | null | undefined }) {

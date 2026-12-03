@@ -176,6 +176,16 @@ Invariants: policy must be `active` (local projection) and belong to the claim's
 `rejected` and `paid` are terminal; description/evidence editable only while `submitted`; evidence references a document ID (metadata only;
 files live in notification-document).
 
+### Guided intake and AI assessment (AC-CLM-09..16)
+
+**ClaimIntake** `{ id, clientId, createdBy, status: open|submitted|abandoned, policyId?, coverageCode?, incidentDate?, description?, claimedAmountMinor?, personalInfoConfirmedAt?, policyReviewedAt?, priorClaimsAnswer?: none|related|unrelated, priorClaimsNote?, followUps[{question, answer?}], documents[], claimId?, version }`
+A draft that becomes an ordinary `submitted` claim on submit, in one transaction (claim, evidence, history, audit, `ClaimSubmitted`, queued assessment). The claim state machine above is unchanged. Steps: policy → personal_info → policy_review → incident → documents → history; the required documents depend on the policy's product line (`PolicyActivated.productLine`, else guessed from the product name) and coverage (theft variants).
+
+**ClaimAssessment** (one per claim, advisory, admins only) `{ claimId, status: queued|running|completed|unavailable|failed, recommendation: approve|reject|needs_more_info, confidence, suggestedAmountMinor?, summary, reasons[], concerns[], checks[{key, label, result: pass|warn|fail, detail, clientVisible}], documents[], history, model, adminDecision?, followedAi?, decidedBy?, decidedAt? }`
+`unavailable` = rules-only result (AI not configured, failing, or unusable output). The admin decision fills `adminDecision`/`followedAi`; nothing in the assessment ever changes the claim.
+
+Document facts come from notification-document (`ClaimDocumentAnalyzed`): `status: analyzed|unreadable|not_analyzed|failed`, `documentType`, `facts {personName, documentDate, serviceFrom, serviceTo, issuer, totalAmountMinor, currency, summary}`, `issues[]`.
+
 ## 5. payments-billing
 
 **Invoice** `{ id, invoiceNumber, clientId, policyId, amountMinor, currency, dueDate, status: open|paid|void, version }`
@@ -201,7 +211,8 @@ Mock provider (local/test): `tok_visa_success` ⇒ succeeded, `tok_card_declined
 Upload rules: ≤ 10 MiB; content types `application/pdf`, `image/png`, `image/jpeg`; magic bytes must match declared type; filename sanitised;
 stored under a random key (never the user filename). Policy documents are generated as PDF on `PolicyActivated`.
 Every stored document emits `DocumentUploaded` (metadata only); claims projects it to verify evidence ownership (evidence must be a
-`claim_evidence` document whose `ownerClientId` equals the claim's client).
+`claim_evidence` document whose `ownerClientId` equals the claim's client). Every `claim_evidence` document is also read by the AI in the
+background (`doc_analysis_jobs`), which emits `ClaimDocumentAnalyzed` exactly once per document.
 
 ## Seed data (local/test only — deterministic IDs)
 

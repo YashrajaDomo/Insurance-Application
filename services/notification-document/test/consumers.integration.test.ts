@@ -61,14 +61,17 @@ describe('event consumers', () => {
     expect(rows[0]!.body).toContain('<strong>active</strong>');
   });
 
-  for (const [eventType, [templateKey, withAgents]] of Object.entries(EXPECTED)) {
-    it(`[AC-NTF-01] ${eventType} notifies the client${withAgents ? ' and assigned agents' : ''}`, async () => {
+  for (const [eventType, [templateKey, withAgents, withAdmins]] of Object.entries(EXPECTED)) {
+    const who = `${withAgents ? ' and assigned agents' : ''}${withAdmins ? ' and admins' : ''}`;
+    it(`[AC-NTF-01] ${withAdmins ? '[AC-CLM-14] ' : ''}${eventType} notifies the client${who}`, async () => {
       const ev = envelope(eventType, fixtures()[eventType]!);
       await s.publish(ev);
       const rows = await notificationsFor(ev.eventId);
       const recipients = [...new Set(rows.map((r) => r.user_id))].sort();
       // carol is assigned to alice (not bob)
-      expect(recipients).toEqual(withAgents ? [ID.alice, ID.carol].sort() : [ID.carol]);
+      expect(recipients).toEqual(
+        [ID.carol, ...(withAgents ? [ID.alice] : []), ...(withAdmins ? [ID.admin] : [])].sort(),
+      );
       expect(rows.every((r) => r.template_key === templateKey && r.status === 'pending')).toBe(true);
       expect(rows.filter((r) => r.user_id === ID.carol).map((r) => r.channel)).toEqual(['email', 'in_app']);
     });
@@ -80,7 +83,7 @@ describe('event consumers', () => {
     await s.publish(ev);
     await s.publish(ev); // redelivered again later
     s.broker.duplicateDelivery = false;
-    expect(await notificationsFor(ev.eventId)).toHaveLength(4); // carol + alice, 2 channels each
+    expect(await notificationsFor(ev.eventId)).toHaveLength(6); // carol + alice + admin, 2 channels each
   });
 
   it('[AC-NTF-01] uses projected client names and HTML-escapes them', async () => {

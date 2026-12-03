@@ -129,7 +129,7 @@ describe('contracts', () => {
       undefined,
       200,
     );
-    expect(tpls.json().page.totalItems).toBe(32);
+    expect(tpls.json().page.totalItems).toBe(34);
     await check('GET', '/v1/notification-templates', '/v1/notification-templates', carol, undefined, 403);
     const tplPath = '/v1/notification-templates/{key}/{channel}';
     await check(

@@ -29,6 +29,9 @@ Seed users (`admin@insure.local`, `alice.agent@insure.local`, …) log in with `
 | `STORAGE_PROVIDER`, `AZURE_STORAGE_CONNECTION_STRING` or `AZURE_STORAGE_ACCOUNT_URL`, `AZURE_STORAGE_CONTAINER` | notification-document | original files in a private Azure Blob container (`auto` = Azure when configured, else `STORAGE_DIR`) |
 | `KB_INDEXER_ENABLED`, `KB_CHUNK_SIZE`, `KB_CHUNK_OVERLAP`, `KB_MAX_ATTEMPTS`, `RAG_TOP_K`, `RAG_MIN_SIMILARITY`, `RAG_MAX_CONTEXT_CHARS`, `RAG_CACHE_TTL_MS`, `LLM_MAX_TOKENS`, `LLM_REASONING_EFFORT` | notification-document | ingestion and retrieval tuning |
 
+| `AZURE_AI_FOUNDRY_ENDPOINT`, `AZURE_AI_FOUNDRY_API_KEY`, `AZURE_AI_FOUNDRY_MODEL_ID`, `ASSESSOR_ENABLED`, `ASSESSOR_MAX_ATTEMPTS`, `ASSESSOR_DOC_WAIT_MS` | claims | AI claim assessment and intake follow-up questions (optional: rules-only without AI) |
+| `CLAIM_DOC_ANALYZER_ENABLED`, `CLAIM_DOC_MAX_ATTEMPTS` | notification-document | AI reading of claim evidence |
+
 ### AI knowledge base setup
 
 1. `bash scripts/kb/provision-azure.sh` — creates/reuses the private storage account + container and the
@@ -54,6 +57,8 @@ Seed users (`admin@insure.local`, `alice.agent@insure.local`, …) log in with `
 | Migration checksum error on start | Someone edited an applied migration. Revert that edit and add a new forward-only migration |
 | Knowledge-base document `failed` | The error is shown on the document (Admin → Knowledge base). Extraction errors are permanent (fix the file and replace it); embedding/storage errors retry 3× with backoff, then use Re-index |
 | Assistant returns 503 | Admins see the reason (missing setting, `DeploymentNotFound`, timeout). Check `/v1/knowledge-base/status` and the `ai call failed` log lines (status/kind only, never prompts or keys) |
+| Claim documents stay "Reading…" | notification-document's `claim document analysis` log lines and `doc_analysis_jobs.last_error`; the analyser retries 3× and then reports the file as not analysable, so the assessment never waits more than `ASSESSOR_DOC_WAIT_MS` (10 min) |
+| AI assessment shows "Rules only" | AI not configured on claims or the call failed: check `claim_assessments.last_error` and the `claim assessment` log lines, fix, then *Re-run* on the claim |
 | Service unhealthy in compose | `docker compose logs --tail=200 <service>`; missing env ⇒ rerun `gen-dev-env.mjs` |
 
 Always quote the `x-correlation-id` from the error response when searching logs.

@@ -14,6 +14,7 @@ Status: **approved v1** (Requirements Agent output). Every test name includes th
 | US-C5 | client | purchase a policy | AC-POL-01..07, AC-PAY-01..05 |
 | US-C6 | client | view policy status, documents, coverage, renewal dates | AC-POL-08, AC-DOC-01..04 |
 | US-C7 | client | submit, track, update and view claims | AC-CLM-01..08 |
+| US-C10 | client | be guided by an AI agent through my claim: confirm my details, review my policy, provide the right documents and my claim history | AC-CLM-09..11, AC-CLM-16 |
 | US-C8 | client | pay and see payment history | AC-PAY-01..06 |
 | US-C9 | client | receive notifications and manage preferences | AC-NTF-01..05 |
 | US-A1 | agent | sign in with agent permissions | AC-IAM-02, AC-AUTHZ-01 |
@@ -28,6 +29,7 @@ Status: **approved v1** (Requirements Agent output). Every test name includes th
 | US-D3 | admin | review underwriting rules | AC-UW-01, AC-UW-02 |
 | US-D4 | admin | approve or reject policy applications | AC-POL-03, AC-POL-04 |
 | US-D5 | admin | view claims, payments, policies, audit logs | AC-AUD-01..03, AC-LST-01 |
+| US-D6 | admin | see an AI recommendation with reasons for every claim, stay informed from intake to decision, and always make the final decision myself | AC-CLM-12..15 |
 | US-D6 | admin | configure notifications and operational settings | AC-NTF-06, AC-NTF-07 |
 | US-D7 | admin | suspend/deactivate accounts and investigate security events | AC-IAM-09, AC-IAM-12, AC-AUD-03 |
 
@@ -95,6 +97,16 @@ Status: **approved v1** (Requirements Agent output). Every test name includes th
 - **AC-CLM-06** Approved claims are paid out via payments; `PaymentSucceeded{claim_payout}` moves the claim to `paid` and emits `ClaimPaid`.
 - **AC-CLM-07** Agents/admins can post status notes visible to the client.
 - **AC-CLM-08** Claim history (transitions with actor and timestamp) is viewable.
+
+#### AI claim intake and assessment (claims, notification-document, frontend)
+- **AC-CLM-09** A client (or an agent for an assigned client) can start a claim intake. The draft is saved server-side and resumable. It records: the policy and coverage, confirmation of the personal details, review of the policy, the incident (date, description, amount), the supporting documents, and an answer about previous claims. Submitting requires every step plus a truthfulness declaration. Submission applies the AC-CLM-01 rules, creates exactly one claim (idempotent), and attaches the intake documents as evidence.
+- **AC-CLM-10** The required documents are tailored to the policy's product line (health, life, auto/motor, home, travel). The readiness check tells the client which documents are missing or unreadable and asks AI follow-up questions. It never reveals an approve or reject opinion.
+- **AC-CLM-11** Every claim evidence document is read by the AI (PDF text, or images through vision) into structured facts: document type, name, dates, issuer, total, and a short summary. Scanned PDFs without text are reported as unreadable, and a missing AI configuration as not analysed. Document text is treated as data, never as instructions. The result is published as `ClaimDocumentAnalyzed`.
+- **AC-CLM-12** After submission an AI assessment combines deterministic rule checks, the client's claim history and the document facts into a recommendation (approve, reject or needs_more_info) with confidence, reasons, concerns and a suggested amount. When the AI is unavailable or returns invalid output, a rules-only result marked for manual review is stored. Admins can re-run the assessment. Completion is published as `ClaimAssessed`.
+- **AC-CLM-13** Assessments are visible to admins only (anyone else gets 404). No client-facing response contains the AI recommendation.
+- **AC-CLM-14** Admins are notified when a claim is submitted and when its AI assessment is ready. Admins can list intakes in progress.
+- **AC-CLM-15** The AI never changes a claim's status. Only an admin decision does, and the assessment records the admin's decision and whether it followed the AI recommendation.
+- **AC-CLM-16** Intake access follows the access policy. Clients see their own intakes, agents those of assigned clients, and admins all of them, read-only. Intake documents must be `claim_evidence` of the same client, uploaded for that intake.
 
 ### Payments (payments-billing)
 - **AC-PAY-01** `PolicyApproved` creates exactly one open invoice (duplicate events ⇒ still one) and emits `InvoiceIssued`.

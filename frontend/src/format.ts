@@ -21,7 +21,9 @@ export function dateTime(iso: string | null | undefined): string {
   return new Date(iso).toLocaleString();
 }
 
-/** "under_review" -> "under review" */
+/** "under_review" -> "Under review" */
 export function label(value: string | null | undefined): string {
-  return value ? value.replace(/_/g, ' ') : '—';
+  if (!value) return '—';
+  const text = value.replace(/_/g, ' ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }

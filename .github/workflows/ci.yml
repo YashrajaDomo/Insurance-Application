@@ -38,10 +38,11 @@ jobs:
           node scripts/check-boundaries.mjs
       - name: 3 typecheck
         run: npm run typecheck
-      - name: 4 unit + contract tests
+      - name: 4 unit + contract + frontend tests
         run: |
           npm run test:unit
           npm run test:contract
+          npm run test:frontend
       - name: 5 integration tests (PGlite, no containers needed)
         run: npm run test:integration
       - name: 7 OpenAPI + event contract validation

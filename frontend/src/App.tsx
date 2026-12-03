@@ -14,7 +14,8 @@ import { Profile } from './pages/Profile';
 import { ProductDetail, ProductNew, Products } from './pages/Products';
 import { QuoteCompare, QuoteDetail, QuoteNew, Quotes } from './pages/Quotes';
 import { Documents, Policies, PolicyDetail, ReviewQueue } from './pages/Policies';
-import { ClaimDetail, ClaimNew, Claims } from './pages/Claims';
+import { ClaimDetail, ClaimNewRoute, Claims } from './pages/Claims';
+import { ClaimIntakePage } from './pages/ClaimIntake';
 import { Billing } from './pages/Billing';
 import { NotificationSettings, Notifications, Preferences, Templates } from './pages/Notifications';
 import { ClientDetail, Clients } from './pages/Clients';
@@ -41,7 +42,7 @@ const routes: { path: string; roles: Role[]; page: ReactNode }[] = [
   { path: '/policies', roles: ALL, page: <Policies /> },
   { path: '/policies/:id', roles: ALL, page: <PolicyDetail /> },
   { path: '/claims', roles: ALL, page: <Claims /> },
-  { path: '/claims/new', roles: ALL, page: <ClaimNew /> },
+  { path: '/claims/new', roles: ALL, page: <ClaimNewRoute guided={<ClaimIntakePage />} /> },
   { path: '/claims/:id', roles: ALL, page: <ClaimDetail /> },
   { path: '/billing', roles: ALL, page: <Billing /> },
   { path: '/documents', roles: ALL, page: <Documents /> },

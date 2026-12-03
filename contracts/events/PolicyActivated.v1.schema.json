@@ -25,6 +25,10 @@
       "type": "string",
       "maxLength": 200
     },
+    "productLine": {
+      "enum": ["auto", "home", "travel", "life", "health"],
+      "description": "Product line (customer-product PRODUCT_LINES). Optional: added for tailored claim documents (AC-CLM-10)."
+    },
     "premiumMinor": {
       "type": "integer",
       "minimum": 0

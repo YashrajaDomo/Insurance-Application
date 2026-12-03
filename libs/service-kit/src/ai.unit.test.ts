@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createLogger } from '@insurance/service-kit';
-import { AiError, FoundryClient, v1BaseUrl } from './foundry.js';
+import { createLogger } from './logger.js';
+import { AiError, FoundryClient, messageText, v1BaseUrl } from './ai.js';
 
 const logger = createLogger('test', 'silent');
 
@@ -131,5 +131,30 @@ describe('FoundryClient', () => {
     );
     await expect(c.chat([])).rejects.toBeInstanceOf(AiError);
     expect(calls).toHaveLength(0);
+  });
+
+  it('[AC-CLM-11] sends image parts and asks for JSON output when requested', async () => {
+    const { c, calls } = client([
+      json({ choices: [{ message: { content: '{"ok":true}' }, finish_reason: 'stop' }] }),
+    ]);
+    const img = 'data:image/png;base64,iVBORw0KGgo=';
+    const message = {
+      role: 'user' as const,
+      content: [
+        { type: 'text' as const, text: 'Read this bill (JSON)' },
+        { type: 'image_url' as const, image_url: { url: img } },
+      ],
+    };
+    expect((await c.chat([message], { json: true })).content).toBe('{"ok":true}');
+    const body = JSON.parse(calls[0]!.init.body as string);
+    expect(body.response_format).toEqual({ type: 'json_object' });
+    expect(body.messages[0].content[1]).toEqual({ type: 'image_url', image_url: { url: img } });
+    expect(messageText(message)).toBe('Read this bill (JSON)\n[image]');
+  });
+
+  it('[AC-AI-10] omits response_format for plain chat', async () => {
+    const { c, calls } = client([json({ choices: [{ message: { content: 'hi' }, finish_reason: 'stop' }] })]);
+    await c.chat([{ role: 'user', content: 'q' }]);
+    expect(JSON.parse(calls[0]!.init.body as string).response_format).toBeUndefined();
   });
 });

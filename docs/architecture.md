@@ -75,8 +75,13 @@ flowchart LR
   PB -- "PaymentSucceeded(claim_payout)" --> CL
   CL[claims] -- "ClaimStatusChanged(approved)" --> PB
   QP & CL & PB & CP --> ND[notification-document]
-  ND -- DocumentUploaded --> CL
+  ND -- DocumentUploaded / ClaimDocumentAnalyzed --> CL
+  CP -- CustomerUpdated --> CL
+  CL -- "ClaimSubmitted / ClaimAssessed" --> ND
 ```
+
+The AI claim assessment is advisory data inside claims: `ClaimAssessed` only notifies admins, and the claim status changes only
+through the admin's decision (AC-CLM-15).
 
 The QP⇄PB and CL⇄PB loops are asynchronous saga steps on *different* events, never synchronous cycles.
 
@@ -87,7 +92,7 @@ The QP⇄PB and CL⇄PB loops are asynchronous saga steps on *different* events,
 | `/api/v1/registrations`, `/api/v1/users`, `/api/v1/agents`, `/api/v1/me`, `/api/v1/roles`, `/api/v1/security-events` | identity-access |
 | `/api/v1/customers`, `/api/v1/products` | customer-product |
 | `/api/v1/quotes`, `/api/v1/policies`, `/api/v1/underwriting-rules` | quote-policy |
-| `/api/v1/claims` | claims |
+| `/api/v1/claims`, `/api/v1/claim-intakes` (AI timeout), `/api/v1/claim-assessments` | claims |
 | `/api/v1/invoices`, `/api/v1/payments`, `/api/v1/refunds` | payments-billing |
 | `/api/v1/notifications`, `/api/v1/notification-preferences`, `/api/v1/notification-templates`, `/api/v1/notification-settings`, `/api/v1/documents` | notification-document |
 | `/api/v1/audit/{service}` | `{service}` `/v1/audit-logs` (admin only) |

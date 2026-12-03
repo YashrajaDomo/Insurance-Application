@@ -1,14 +1,11 @@
 // Claim endpoints: submit, list, get, update (while submitted) and history.
-import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
   AccessPolicy,
   AppError,
-  enqueueEvent,
   idempotencyKey,
   listQuerySchema,
-  makeEvent,
   parse,
   recordAudit,
   requestContext,
@@ -16,7 +13,6 @@ import {
   runListQuery,
   withIdempotency,
   type Db,
-  type Queryable,
   type Tx,
 } from '@insurance/service-kit';
 import {
@@ -26,19 +22,17 @@ import {
   incidentDateErrors,
   throwIfErrors,
   utcToday,
-  validateSubmission,
-  type PolicyCoverage,
 } from '../domain/claim-state.js';
 import {
   CLAIM_COLUMNS,
-  addHistory,
   claimDetail,
   findClaim,
   listHistory,
-  nextClaimNumber,
   toClaim,
   type ClaimRow,
 } from '../claim-store.js';
+import { findPolicy } from '../policies.js';
+import { submitClaimTx } from '../submit.js';
 import { assertPolicyAccess, loadAccessibleClaim } from './access.js';
 
 const idParams = z.object({ id: z.uuid() }).strict();
@@ -71,40 +65,8 @@ const listQuery = listQuerySchema
   })
   .strict();
 
-interface PolicyRow {
-  policy_number: string;
-  client_id: string;
-  status: string;
-  effective_date: string | null;
-  expiry_date: string | null;
-  currency: string | null;
-  coverages: { code: string; limitMinor: number }[] | string;
-}
-
-async function findPolicy(db: Queryable, policyId: string) {
-  const rows = await db.query<PolicyRow>(
-    `SELECT policy_number, client_id, status, effective_date::text AS effective_date, expiry_date::text AS expiry_date, currency, coverages
-     FROM policy_projection WHERE policy_id = $1`,
-    [policyId],
-  );
-  const r = rows[0];
-  if (!r) return undefined;
-  const coverages = (
-    typeof r.coverages === 'string' ? JSON.parse(r.coverages) : r.coverages
-  ) as PolicyCoverage[];
-  return {
-    policyNumber: r.policy_number,
-    clientId: r.client_id,
-    status: r.status,
-    effectiveDate: r.effective_date,
-    expiryDate: r.expiry_date,
-    currency: r.currency ?? 'USD',
-    coverages: coverages.map((c) => ({ code: c.code, limitMinor: Number(c.limitMinor) })),
-  };
-}
-
 /** Parses `If-Match: "3"` (quotes and W/ prefix optional). */
-function ifMatchVersion(header: string | string[] | undefined): number | undefined {
+export function ifMatchVersion(header: string | string[] | undefined): number | undefined {
   const raw = Array.isArray(header) ? header[0] : header;
   if (raw === undefined) return undefined;
   const m = /^(?:W\/)?"?(\d{1,9})"?$/.exec(raw.trim());
@@ -126,72 +88,7 @@ export function registerClaimRoutes(app: FastifyInstance, db: Db): void {
     await assertPolicyAccess(db, req, body.policyId, (await findPolicy(db, body.policyId))?.clientId);
 
     const submit = async (tx: Tx) => {
-      const policy = await findPolicy(tx, body.policyId);
-      if (!policy) throw new AppError('NOT_FOUND', 'Policy not found');
-      const { errors, coverage } = validateSubmission({ ...body, policy, today: utcToday() });
-      throwIfErrors(errors);
-
-      const id = randomUUID();
-      const claimNumber = await nextClaimNumber(tx);
-      await tx.query(
-        `INSERT INTO claims (id, claim_number, client_id, policy_id, policy_number, coverage_code, coverage_limit_minor,
-           incident_date, description, claimed_amount_minor, currency, status, created_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'submitted',$12)`,
-        [
-          id,
-          claimNumber,
-          policy.clientId,
-          body.policyId,
-          policy.policyNumber,
-          body.coverageCode,
-          coverage!.limitMinor,
-          body.incidentDate,
-          body.description,
-          body.claimedAmountMinor,
-          policy.currency,
-          p.userId,
-        ],
-      );
-      await addHistory(tx, {
-        claimId: id,
-        from: null,
-        to: 'submitted',
-        actorId: p.userId,
-        actorRole: p.role,
-        correlationId: req.correlationId,
-      });
-      await recordAudit(tx, {
-        actor: p,
-        action: 'claim.submit',
-        resourceType: 'claim',
-        resourceId: id,
-        outcome: 'success',
-        correlationId: req.correlationId,
-        details: { claimNumber, policyId: body.policyId, to: 'submitted' },
-      });
-      await enqueueEvent(
-        tx,
-        makeEvent(
-          {
-            eventType: 'ClaimSubmitted',
-            aggregateType: 'claim',
-            aggregateId: id,
-            aggregateVersion: 1,
-            payload: {
-              claimId: id,
-              claimNumber,
-              clientId: policy.clientId,
-              policyId: body.policyId,
-              policyNumber: policy.policyNumber,
-              coverageCode: body.coverageCode,
-              incidentDate: body.incidentDate,
-              claimedAmountMinor: body.claimedAmountMinor,
-              currency: policy.currency,
-            },
-          },
-          requestContext(req, 'claims'),
-        ),
-      );
+      const { id } = await submitClaimTx(tx, p, req.correlationId, requestContext(req, 'claims'), body);
       return { status: 201, body: await claimDetail(tx, id) };
     };
 

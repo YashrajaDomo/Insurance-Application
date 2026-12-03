@@ -27,6 +27,7 @@ import { registerAdminRoutes } from './routes/admin.js';
 import { registerDocumentRoutes } from './routes/documents.js';
 import { registerKnowledgeBaseRoutes } from './routes/knowledge-base.js';
 import { registerAssistantRoutes } from './routes/assistant.js';
+import { ClaimDocAnalyzer } from './claims-ai/doc-analyzer.js';
 import { FoundryClient, type AiClient } from './knowledge/foundry.js';
 import { KbIndexer } from './knowledge/indexer.js';
 import { Assistant } from './knowledge/assistant.js';
@@ -45,6 +46,7 @@ export interface Service {
   ai: AiClient;
   indexer: KbIndexer;
   assistant: Assistant;
+  docAnalyzer: ClaimDocAnalyzer;
 }
 
 export async function buildService(
@@ -145,6 +147,15 @@ export async function buildService(
     cacheTtlMs: config.RAG_CACHE_TTL_MS,
     cacheMaxEntries: config.RAG_CACHE_MAX_ENTRIES,
   });
+  const docAnalyzer = new ClaimDocAnalyzer(
+    db,
+    storage,
+    ai,
+    logger.child({ component: 'claim-doc-analyzer' }),
+    {
+      maxAttempts: config.CLAIM_DOC_MAX_ATTEMPTS,
+    },
+  );
   const dispatcher = new NotificationDispatcher(db, emailProvider, logger);
 
   const app = await createHttpService({
@@ -186,6 +197,8 @@ export async function buildService(
   app.addHook('onClose', async () => dispatcher.stop());
   if (config.KB_INDEXER_ENABLED) indexer.start(config.KB_INDEXER_INTERVAL_MS);
   app.addHook('onClose', async () => indexer.stop());
+  if (config.CLAIM_DOC_ANALYZER_ENABLED) docAnalyzer.start(config.CLAIM_DOC_ANALYZER_INTERVAL_MS);
+  app.addHook('onClose', async () => docAnalyzer.stop());
 
-  return { app, runtime, dispatcher, emailProvider, storage, kbStorage, ai, indexer, assistant };
+  return { app, runtime, dispatcher, emailProvider, storage, kbStorage, ai, indexer, assistant, docAnalyzer };
 }

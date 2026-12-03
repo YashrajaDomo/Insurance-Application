@@ -79,7 +79,7 @@ jobs:
             *)        docker build -f infrastructure/docker/service.Dockerfile --build-arg WORKSPACE=services/${{ matrix.name }} -t insurance/${{ matrix.name }}:ci . ;;
           esac
       - name: Trivy (gate)
-        uses: aquasecurity/trivy-action@0.33.1
+        uses: aquasecurity/trivy-action@v0.33.1
         with:
           image-ref: insurance/${{ matrix.name }}:ci
           severity: CRITICAL,HIGH

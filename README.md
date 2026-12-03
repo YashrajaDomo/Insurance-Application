@@ -66,6 +66,23 @@ npm run down                # Stop the stack and remove its local volumes
 
 The E2E stack checks use `E2E_BASE_URL` when supplied (as in CI); otherwise they are skipped. The Docker-free unit, contract and integration suites run without a stack. See [requirements](docs/requirements.md), [architecture](docs/architecture.md), [CI/CD](docs/ci-cd.md), the [runbook](docs/runbook.md), and the [threat model](docs/security-threat-model.md).
 
+## AI assistant (RAG knowledge base)
+
+The notification-document service hosts a retrieval-augmented assistant over insurance documents. See the [architecture diagram](docs/insurance-microservices-rag-architecture.svg) and acceptance criteria AC-AI-01 to AC-AI-11 in the [requirements](docs/requirements.md).
+
+- **Ingestion:** admins upload PDF, DOCX or TXT files. The original goes to Azure Blob Storage. A background indexer extracts the text, splits it into overlapping chunks, embeds the chunks with Azure AI Foundry (`text-embedding-3-small`) and stores them in PostgreSQL + pgvector. Status moves `uploaded → processing → indexed`, with automatic retries.
+- **Answering:** the question is embedded, and a vector search returns only chunks the caller may read (public, own, assigned clients' or all documents, depending on role), because the access filter is part of the SQL query. The closest chunks above a similarity threshold go to the chat model with numbered citations. If nothing relevant is found, a fixed fallback answer is returned without calling the model.
+- **Safety:** the assistant is informational only. It has no tools or write path, and the prompt makes it ignore any instructions inside documents.
+
+To enable it, fill in the `AZURE_AI_FOUNDRY_*` and `AZURE_STORAGE_*` settings in `.env` (see `.env.example`; `scripts/kb/provision-azure.sh` can create the Azure resources). Without them the rest of the app works, and the assistant reports that it is not configured. Then, with the app running:
+
+```powershell
+npm run kb:upload                     # Upload the sample policy PDFs and wait for indexing (add `-- --base-url http://localhost:3000` for the Docker stack)
+npx tsx scripts/kb/live-check.ts      # Optional: end-to-end check against the real Azure services
+```
+
+Ask questions on the **Assistant** page. Admins manage documents on the **Knowledge Base** page. The automated tests use a deterministic stand-in for the AI service, so they need no Azure access.
+
 ## Project layout
 
 - `frontend/`: React SPA, built with Vite and served by unprivileged Nginx.

@@ -127,7 +127,8 @@ describe('updating profiles', () => {
     expect(row!.date_of_birth_enc).toMatch(/^enc:/);
     expect(row!.national_id_enc).toMatch(/^enc:/);
     expect(row!.address_enc).toMatch(/^enc:/);
-    expect(JSON.stringify(row)).not.toMatch(/1990|6789|Springfield/);
+    // Exact values only: bare digits like "1990" can appear by chance in ciphertext, UUIDs or timestamps.
+    expect(JSON.stringify(row)).not.toMatch(/1990-04-12|123-45-6789|Springfield/);
   });
 
   it('[AC-CUS-03] profile updates emit CustomerUpdated without sensitive fields', async () => {
@@ -142,7 +143,7 @@ describe('updating profiles', () => {
       profileComplete: true,
       change: 'updated',
     });
-    expect(JSON.stringify(events[0])).not.toMatch(/1990|6789|555/);
+    expect(JSON.stringify(events[0])).not.toMatch(/1990-04-12|123-45-6789|555 0199/);
     expect(events[0]!.actor).toEqual({ id: USERS.carol.userId, role: 'client' });
   });
 
@@ -211,7 +212,7 @@ describe('updating profiles', () => {
     expect(res.status).toBe(200);
     const roles = new Set(res.body.data.map((r: { actorRole: string }) => r.actorRole));
     expect(roles.has('agent') && roles.has('admin')).toBe(true);
-    expect(JSON.stringify(res.body)).not.toMatch(/1985|6789|Springfield/);
+    expect(JSON.stringify(res.body)).not.toMatch(/1985-02-03|123-45-6789|Springfield/);
   });
 });
 

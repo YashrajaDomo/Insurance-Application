@@ -254,7 +254,14 @@ function AnswerBubble({ answer }: { answer: AssistantAnswer }) {
   return (
     <div className="msg msg-assistant">
       <RichText text={answer.answer} />
-      {!answer.grounded && answer.sources.length === 0 && (
+      {answer.safety?.blocked ? (
+        <p className="muted small">This question was not sent to the AI.</p>
+      ) : answer.safety?.fallback ? (
+        <p className="muted small">
+          The AI&apos;s answer could not be verified against the sources, so it is not shown.
+        </p>
+      ) : null}
+      {!answer.safety?.blocked && !answer.grounded && answer.sources.length === 0 && (
         <p className="muted small">No matching passages were found in the documents you can access.</p>
       )}
       {shown.length > 0 && (

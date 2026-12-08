@@ -434,7 +434,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/AddEvidenceRequest'
+              $ref: '#/components/schemas/AddIntakeDocumentRequest'
       responses:
         '201':
           description: Document attached
@@ -602,6 +602,60 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/NotFound'
+  /v1/claims/{id}/kyc:
+    parameters:
+      - *a2
+    get:
+      operationId: getClaimKyc
+      tags:
+        - claim-assessment
+      summary: Identity (KYC) verification result of a claim; admins only, 404 for everyone else (AC-SAF-05)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: KYC result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KycResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/claims/{id}/kyc/override:
+    parameters:
+      - *a2
+    post:
+      operationId: overrideClaimKyc
+      tags:
+        - claim-assessment
+      summary: Manual KYC review by an admin; replaces the computed status and is audited with the reason (AC-SAF-05)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KycOverride'
+      responses:
+        '200':
+          description: Updated KYC result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KycResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /v1/claims/{id}/assessment/rerun:
     parameters:
       - *a2
@@ -883,6 +937,17 @@ components:
       required: [documentId]
       properties:
         documentId: { type: string, format: uuid }
+    AddIntakeDocumentRequest:
+      type: object
+      additionalProperties: false
+      required: [documentId]
+      properties:
+        documentId: { type: string, format: uuid }
+        purpose:
+          type: string
+          enum: [identity, evidence]
+          default: evidence
+          description: identity = the photo ID of the first step (KYC, AC-SAF-05); evidence = supporting document.
     AddNoteRequest:
       type: object
       additionalProperties: false
@@ -1155,6 +1220,7 @@ components:
     IntakeStep:
       type: string
       enum:
+        - identity
         - policy
         - personal_info
         - policy_review
@@ -1195,6 +1261,7 @@ components:
       additionalProperties: false
       required:
         - documentId
+        - purpose
         - fileName
         - contentType
         - readStatus
@@ -1207,6 +1274,11 @@ components:
         documentId:
           type: string
           format: uuid
+        purpose:
+          type: string
+          enum:
+            - identity
+            - evidence
         fileName:
           type: string
         contentType:
@@ -1266,6 +1338,7 @@ components:
         - priorClaimsAnswer
         - priorClaimsNote
         - followUps
+        - identity
         - documents
         - checklist
         - steps
@@ -1388,6 +1461,8 @@ components:
                 type:
                   - string
                   - 'null'
+        identity:
+          $ref: '#/components/schemas/IntakeIdentity'
         documents:
           type: array
           items:
@@ -1414,6 +1489,7 @@ components:
             - string
             - 'null'
           enum:
+            - identity
             - policy
             - personal_info
             - policy_review
@@ -1543,6 +1619,8 @@ components:
         - followedAi
         - decidedBy
         - decidedAt
+        - requiresAdminReview
+        - kycStatus
       properties:
         claimId: &a1
           type: string
@@ -1615,6 +1693,125 @@ components:
             - string
             - 'null'
           format: date-time
+        requiresAdminReview: &a18
+          type: boolean
+          const: true
+          description: The recommendation is advisory; an admin always makes the decision (AC-SAF-02).
+        kycStatus: &a19
+          description: Effective identity (KYC) status, the admin override if any (AC-SAF-05).
+          oneOf:
+            - $ref: '#/components/schemas/KycStatus'
+            - type: 'null'
+    IntakeIdentity:
+      type: object
+      additionalProperties: false
+      description: >-
+        The first step of a guided claim (AC-SAF-05). progress: missing (no ID yet), reading, retry (unreadable or not
+        an identity document), done. kyc is set once the ID has been read; its checks say whether details match,
+        never the values compared. A mismatch does not block the claim: an admin reviews it.
+      required: [progress, kyc]
+      properties:
+        progress:
+          type: string
+          enum: [missing, reading, retry, done]
+        kyc:
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [status, checks, note]
+              properties:
+                status:
+                  $ref: '#/components/schemas/KycStatus'
+                checks:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [key, label, result, detail]
+                    properties:
+                      key: { type: string }
+                      label: { type: string }
+                      result: { type: string, enum: [pass, warn, fail] }
+                      detail: { type: string }
+                note:
+                  type: string
+    KycStatus:
+      type: string
+      enum:
+        - verified
+        - failed
+        - needs_manual_review
+    KycResult:
+      type: object
+      additionalProperties: false
+      description: >-
+        AC-SAF-05. "verified" means the name, date of birth and expiry printed on the identity document match the
+        profile; it does not prove the document is authentic. An admin override replaces the computed status.
+      required: [claimId, status, computedStatus, checks, documentId, override, note]
+      properties:
+        claimId:
+          type: string
+          format: uuid
+        status:
+          oneOf:
+            - $ref: '#/components/schemas/KycStatus'
+            - type: 'null'
+        computedStatus:
+          oneOf:
+            - $ref: '#/components/schemas/KycStatus'
+            - type: 'null'
+        checks:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [key, label, result, detail]
+            properties:
+              key:
+                type: string
+                enum: [id_document, readable, name, date_of_birth, expiry]
+              label:
+                type: string
+              result:
+                type: string
+                enum: [pass, warn, fail]
+              detail:
+                type: string
+        documentId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        override:
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [status, reason, by, at]
+              properties:
+                status:
+                  $ref: '#/components/schemas/KycStatus'
+                reason:
+                  type: string
+                by:
+                  type: string
+                at:
+                  type: string
+                  format: date-time
+        note:
+          type: string
+    KycOverride:
+      type: object
+      additionalProperties: false
+      required: [status, reason]
+      properties:
+        status:
+          $ref: '#/components/schemas/KycStatus'
+        reason:
+          type: string
+          minLength: 5
+          maxLength: 500
     ClaimAssessment:
       type: object
       additionalProperties: false
@@ -1644,6 +1841,12 @@ components:
         - history
         - model
         - lastError
+        - requiresAdminReview
+        - kycStatus
+        - evidence
+        - missingInformation
+        - validation
+        - kyc
       properties:
         claimId: *a1
         claimNumber: *a2
@@ -1662,6 +1865,39 @@ components:
         followedAi: *a15
         decidedBy: *a16
         decidedAt: *a17
+        requiresAdminReview: *a18
+        kycStatus: *a19
+        evidence:
+          description: What the recommendation relies on (AC-SAF-02). source is a document file name or one of claim, policy, history, automatic_checks, identity, client_statements.
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [source, fact]
+            properties:
+              source:
+                type: string
+              fact:
+                type: string
+        missingInformation:
+          type: array
+          items:
+            type: string
+        validation:
+          description: Problems found when validating the AI's answer and corrected before storing (AC-SAF-06).
+          type: array
+          items:
+            type: string
+            enum:
+              - invalid_evidence_source
+              - no_evidence
+              - low_confidence
+              - protected_attribute
+              - sensitive
+              - approve_with_failed_check
+              - approve_with_failed_identity
+        kyc:
+          $ref: '#/components/schemas/KycResult'
         reasons:
           type: array
           items:

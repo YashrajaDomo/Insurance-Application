@@ -2,8 +2,9 @@
 // (AC-CLM-15). Same job pattern as the document analyser: rows of claim_assessments are claimed with
 // FOR UPDATE SKIP LOCKED, survive restarts, and a stale "running" row is picked up again.
 //
-// Flow: wait (bounded) until the evidence has been read -> deterministic checks + claim history -> one JSON AI call
-// (one retry on unusable output) -> store -> ClaimAssessed (admins are notified). Without a usable AI answer the
+// Flow: wait (bounded) until the evidence has been read -> deterministic checks, KYC and claim history -> one JSON AI
+// call -> validation (AC-SAF-06; one stricter retry when the answer is unusable or unsafe, then corrections such as a
+// downgrade to needs_more_info) -> store -> ClaimAssessed (admins are notified). Without a usable AI answer the
 // rules-only recommendation is stored with status "unavailable", so admins always get a result.
 import { randomUUID } from 'node:crypto';
 import {
@@ -12,16 +13,27 @@ import {
   makeEvent,
   type AiClient,
   type Db,
+  type FieldCipher,
   type Logger,
   type Queryable,
 } from '@insurance/service-kit';
 import {
+  kycFor,
   rulesRecommendation,
   runChecks,
   type AssessmentInput,
   type Check,
 } from './domain/assessment-rules.js';
-import { buildAssessmentMessages, parseAssessment } from './domain/assessment-prompt.js';
+import {
+  RETRY_PROBLEMS,
+  buildAssessmentMessages,
+  parseAssessment,
+  strictAssessmentRetry,
+  validateAssessment,
+  type AssessmentProblem,
+  type Evidence,
+} from './domain/assessment-prompt.js';
+import type { KycResult, KycStatus } from './domain/kyc.js';
 import { utcToday } from './domain/claim-state.js';
 import { findClaim } from './claim-store.js';
 import {
@@ -42,6 +54,8 @@ export interface AssessorOptions {
   retryBaseMs?: number;
   /** Delay between checks while documents are still being read. */
   pollMs?: number;
+  /** Decrypts the registered date of birth for KYC; without it KYC cannot compare dates of birth. */
+  cipher?: FieldCipher;
 }
 
 interface Job {
@@ -54,6 +68,7 @@ interface Job {
 export async function claimAssessmentInput(
   db: Queryable,
   claimId: string,
+  cipher?: FieldCipher,
 ): Promise<AssessmentInput | undefined> {
   const claim = await findClaim(db, claimId);
   if (!claim) return undefined;
@@ -86,7 +101,7 @@ export async function claimAssessmentInput(
       productLine: policy?.productLine ?? null,
       productName: policy?.productName,
     },
-    customer: await customerOf(db, claim.client_id),
+    customer: await customerOf(db, claim.client_id, cipher),
     documents: await claimDocuments(db, claimId),
     priorClaims: await priorClaimsOf(db, claim.client_id, claimId),
     intake: intake
@@ -113,6 +128,10 @@ interface Outcome {
   summary: string;
   reasons: string[];
   concerns: string[];
+  evidence: Evidence[];
+  missingInformation: string[];
+  /** Problems found in the AI's answer (AC-SAF-06). */
+  validation: AssessmentProblem[];
   model: string | null;
   lastError?: string;
 }
@@ -194,35 +213,67 @@ export class ClaimAssessor {
     );
   }
 
-  private async askAi(input: AssessmentInput, checks: Check[]): Promise<Outcome | undefined> {
+  /**
+   * One AI call, validated (AC-SAF-06). An answer that is not valid JSON, or is unsafe (no evidence for a decisive
+   * recommendation, protected characteristics, secrets), gets ONE stricter retry. If the retry is still not valid
+   * JSON the caller falls back to the rules-only result; otherwise the corrected (validated) answer is stored.
+   */
+  private async askAi(
+    input: AssessmentInput,
+    checks: Check[],
+    kyc: KycResult,
+    kycStatus: KycStatus,
+  ): Promise<Outcome | undefined> {
     if (!this.ai || this.ai.chatProblem()) return undefined;
-    const messages = buildAssessmentMessages(input, checks);
+    const messages = buildAssessmentMessages(input, checks, kyc);
+    const ctx = { fileNames: input.documents.map((d) => d.fileName), checks, kycStatus };
+    const bounds = {
+      claimedAmountMinor: input.claim.claimedAmountMinor,
+      limitMinor: input.policy.limitMinor,
+    };
+    let best: { outcome: Outcome; problems: AssessmentProblem[] } | undefined;
+    let retryNote: string | undefined;
     for (let attempt = 0; attempt < 2; attempt++) {
-      const res = await this.ai.chat(messages, { json: true });
-      const parsed = parseAssessment(res.content, {
-        claimedAmountMinor: input.claim.claimedAmountMinor,
-        limitMinor: input.policy.limitMinor,
-      });
-      if (parsed) {
-        return {
-          status: 'completed',
-          recommendation: parsed.recommendation,
-          confidence: parsed.confidence,
-          suggestedAmountMinor: parsed.suggestedAmountMinor,
-          summary: parsed.summary,
-          reasons: parsed.reasons,
-          concerns: [...parsed.concerns, ...parsed.missingInformation.map((m) => `Missing: ${m}`)],
-          model: res.model || this.ai.chatModel,
-        };
+      const res = await this.ai.chat(
+        retryNote ? [...messages, { role: 'user', content: retryNote }] : messages,
+        { json: true },
+      );
+      const parsed = parseAssessment(res.content, bounds);
+      if (!parsed) {
+        this.logger.warn({ chars: res.content.length, attempt }, 'claim assessment was not valid JSON');
+        retryNote = strictAssessmentRetry([]);
+        continue;
       }
-      this.logger.warn({ chars: res.content.length }, 'claim assessment was not valid JSON');
+      const { assessment: a, problems } = validateAssessment(parsed, ctx);
+      best = {
+        problems,
+        outcome: {
+          status: 'completed',
+          recommendation: a.recommendation,
+          confidence: a.confidence,
+          suggestedAmountMinor: a.suggestedAmountMinor,
+          summary: a.summary,
+          reasons: a.reasons,
+          concerns: a.concerns,
+          evidence: a.evidence,
+          missingInformation: a.missingInformation,
+          validation: problems,
+          model: res.model || this.ai.chatModel,
+        },
+      };
+      const needRetry = problems.filter((p) => RETRY_PROBLEMS.includes(p));
+      if (!needRetry.length) break;
+      this.logger.warn({ problems, attempt }, 'claim assessment failed validation');
+      retryNote = strictAssessmentRetry(needRetry);
     }
-    return undefined;
+    if (best?.problems.length)
+      this.logger.warn({ problems: best.problems }, 'claim assessment stored with validation corrections');
+    return best?.outcome;
   }
 
   private async process(job: Job): Promise<void> {
     const log = this.logger.child({ claimId: job.claimId, attempt: job.attempts + 1 });
-    const input = await claimAssessmentInput(this.db, job.claimId);
+    const input = await claimAssessmentInput(this.db, job.claimId, this.opts.cipher);
     if (!input) {
       await this.db.query(
         `UPDATE claim_assessments SET status = 'failed', last_error = 'Claim not found', processing_started_at = NULL,
@@ -240,10 +291,17 @@ export class ClaimAssessor {
     }
 
     const checks = runChecks(input);
+    // KYC is recomputed with every run; an admin override (if any) stays the effective status.
+    const kyc = kycFor(input);
+    const override = await this.db.one<{ kyc_override_status: KycStatus | null }>(
+      'SELECT kyc_override_status FROM claim_assessments WHERE claim_id = $1',
+      [job.claimId],
+    );
+    const kycStatus = override?.kyc_override_status ?? kyc.status;
     let outcome: Outcome | undefined;
     let lastError: string | undefined;
     try {
-      outcome = await this.askAi(input, checks);
+      outcome = await this.askAi(input, checks, kyc, kycStatus);
     } catch (err) {
       lastError = (err as Error).message.slice(0, 500);
       const retryable = err instanceof AiError ? err.retryable : true;
@@ -256,21 +314,34 @@ export class ClaimAssessor {
       }
       log.warn({ err: { message: lastError } }, 'claim assessment AI failed; using rules only');
     }
-    outcome ??= {
-      status: 'unavailable',
-      ...rulesRecommendation(checks, input.claim.claimedAmountMinor),
-      model: null,
-      ...(lastError ? { lastError } : {}),
-    };
+    if (!outcome) {
+      const rules = rulesRecommendation(checks, input.claim.claimedAmountMinor);
+      outcome = {
+        status: 'unavailable',
+        ...rules,
+        // Rules never approve an identity that failed verification (AC-SAF-05).
+        ...(rules.recommendation === 'approve' && kycStatus === 'failed'
+          ? { recommendation: 'needs_more_info' as const, suggestedAmountMinor: null }
+          : {}),
+        validation: [],
+        model: null,
+        ...(lastError ? { lastError } : {}),
+      };
+    }
 
-    const documents = input.documents.map((d) => ({
-      documentId: d.documentId,
-      fileName: d.fileName,
-      readStatus: d.status ?? 'reading',
-      documentType: d.documentType,
-      facts: d.facts,
-      issues: d.issues,
-    }));
+    // The admin view keeps the document facts, but never the date of birth read from an ID (KYC shows the result).
+    const documents = input.documents.map((d) => {
+      const { dateOfBirth: _dob, ...facts } = d.facts;
+      return {
+        documentId: d.documentId,
+        fileName: d.fileName,
+        readStatus: d.status ?? 'reading',
+        documentType: d.documentType,
+        facts,
+        issues: d.issues,
+        ...(d.embeddedInstructions ? { embeddedInstructions: true } : {}),
+      };
+    });
     const history = { priorClaims: input.priorClaims.slice(0, 20), intake: input.intake ?? null };
 
     await this.db.tx(async (tx) => {
@@ -278,6 +349,8 @@ export class ClaimAssessor {
         `UPDATE claim_assessments a SET status = $2, recommendation = $3, confidence = $4, suggested_amount_minor = $5,
            summary = $6, reasons = $7::jsonb, concerns = $8::jsonb, checks = $9::jsonb, documents = $10::jsonb,
            history = $11::jsonb, model = $12, last_error = $13, attempts = attempts + 1, runs = runs + 1,
+           evidence = $14::jsonb, missing_information = $15::jsonb, validation = $16::jsonb,
+           kyc_status = $17, kyc_checks = $18::jsonb, kyc_document_id = $19,
            assessed_at = now(), processing_started_at = NULL, updated_at = now()
          FROM claims c WHERE a.claim_id = $1 AND c.id = a.claim_id
          RETURNING a.runs, c.claim_number, c.client_id`,
@@ -295,6 +368,12 @@ export class ClaimAssessor {
           JSON.stringify(history),
           outcome.model,
           outcome.lastError ?? null,
+          JSON.stringify(outcome.evidence),
+          JSON.stringify(outcome.missingInformation),
+          JSON.stringify(outcome.validation),
+          kyc.status,
+          JSON.stringify(kyc.checks),
+          kyc.documentId,
         ],
       );
       await enqueueEvent(
@@ -318,6 +397,14 @@ export class ClaimAssessor {
         ),
       );
     });
-    log.info({ status: outcome.status, recommendation: outcome.recommendation }, 'claim assessed');
+    log.info(
+      {
+        status: outcome.status,
+        recommendation: outcome.recommendation,
+        kyc: kyc.status,
+        validation: outcome.validation,
+      },
+      'claim assessed',
+    );
   }
 }

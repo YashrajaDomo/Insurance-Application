@@ -91,10 +91,11 @@ export function registerAuthorizeRoutes(app: FastifyInstance, deps: OidcDeps) {
     status: number,
     params: Record<string, string>,
     error?: string,
+    email?: string,
   ) {
     const csrf = issueCsrf(deps.csrfKey);
     reply.header('set-cookie', csrfCookieHeader(csrf.cookieValue, csrf.maxAge, secureCookie));
-    return sendHtml(reply, status, renderLoginPage(params, csrf.formToken, error));
+    return sendHtml(reply, status, renderLoginPage(params, csrf.formToken, error, email));
   }
 
   app.get('/oauth/authorize', async (req, reply) => {
@@ -191,10 +192,11 @@ export function registerAuthorizeRoutes(app: FastifyInstance, deps: OidcDeps) {
       const email = typeof body['email'] === 'string' ? body['email'].trim().toLowerCase() : '';
       const password = typeof body['password'] === 'string' ? body['password'] : '';
       if (!email || !password || password.length > 256)
-        return sendLoginForm(reply, 401, params, GENERIC_LOGIN_ERROR);
+        return sendLoginForm(reply, 401, params, GENERIC_LOGIN_ERROR, email);
 
       const user = await attemptLogin(req, email, password);
-      if (!user) return sendLoginForm(reply, 401, params, GENERIC_LOGIN_ERROR);
+      // The email box keeps what was typed, so only the password needs re-entering.
+      if (!user) return sendLoginForm(reply, 401, params, GENERIC_LOGIN_ERROR, email);
 
       const code = randomToken();
       const authTime = new Date();

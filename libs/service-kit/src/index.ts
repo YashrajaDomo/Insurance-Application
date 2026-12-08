@@ -11,3 +11,5 @@ export * from './crypto.js';
 export * from './http.js';
 export * from './runtime.js';
 export * from './ai.js';
+export * from './ai-safety.js';
+export * from './retrieval.js';

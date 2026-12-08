@@ -54,7 +54,12 @@ export function invoiceRoutes(app: FastifyInstance, deps: Deps) {
     const { id } = parse(idParam, req.params);
     const row = await deps.db.one<InvoiceRow>(`SELECT ${INVOICE_COLUMNS} FROM invoices WHERE id = $1`, [id]);
     if (!row) throw notFound('Invoice');
-    await policy.assertClientAccess(principal, row.client_id, 'Invoice');
+    await policy.assertClientAccess(principal, row.client_id, 'Invoice', {
+      action: 'invoice.view',
+      resourceType: 'invoice',
+      resourceId: id,
+      correlationId: req.correlationId,
+    });
     return invoiceJson(row);
   });
 }

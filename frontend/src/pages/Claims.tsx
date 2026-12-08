@@ -5,7 +5,16 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, newIdempotencyKey } from '../api';
 import { useAction, useApi, useUser } from '../hooks';
 import { date, dateTime, label, money, toMinor } from '../format';
-import type { AccountUser, Claim, ClaimAssessment, ClaimDetail as ClaimRecord, Page, Policy } from '../types';
+import type {
+  AccountUser,
+  Claim,
+  ClaimAssessment,
+  ClaimDetail as ClaimRecord,
+  KycResult,
+  KycStatus,
+  Page,
+  Policy,
+} from '../types';
 import { Button } from '../ui/Button';
 import { Card, PageHeader } from '../ui/Card';
 import { DataList } from '../ui/DataList';
@@ -531,7 +540,35 @@ function AssessmentCard({ claim, state }: { claim: ClaimRecord; state: ReturnTyp
             )}
           </div>
           {a.summary && <p>{a.summary}</p>}
+          {a.validation.length > 0 && (
+            <Notice tone="warning">
+              The AI&apos;s answer was checked and corrected before it was shown (
+              {a.validation.map(label).join(', ')}).
+            </Notice>
+          )}
           <div className="grid-2 tight">
+            {a.evidence.length > 0 && (
+              <div>
+                <h3>Supporting evidence</h3>
+                <ul>
+                  {a.evidence.map((e) => (
+                    <li key={`${e.source}:${e.fact}`}>
+                      <span className="muted">{label(e.source)}:</span> {e.fact}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {a.missingInformation.length > 0 && (
+              <div>
+                <h3>Missing information</h3>
+                <ul>
+                  {a.missingInformation.map((m) => (
+                    <li key={m}>{m}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {a.reasons.length > 0 && (
               <div>
                 <h3>Reasons</h3>
@@ -553,6 +590,7 @@ function AssessmentCard({ claim, state }: { claim: ClaimRecord; state: ReturnTyp
               </div>
             )}
           </div>
+          <KycPanel kyc={a.kyc} onChange={state.reload} />
           <details>
             <summary>Automatic checks ({a.checks.filter((c) => c.result !== 'pass').length} flagged)</summary>
             <ul className="checks">
@@ -648,8 +686,10 @@ function AssessmentCard({ claim, state }: { claim: ClaimRecord; state: ReturnTyp
             </p>
           )}
           <p className="ai-disclaimer">
-            <Icon name="info" size={14} /> AI recommendation only: the decision is yours. The client does not
-            see this.{a.model ? ` Model: ${a.model}.` : ''}
+            <Icon name="info" size={14} /> AI recommendation only. Requires admin review:{' '}
+            {a.requiresAdminReview ? 'yes' : 'no'}; the decision is yours. It is based only on the policy, the
+            claim, the documents and the evidence above. The client does not see this.
+            {a.model ? ` Model: ${a.model}.` : ''}
           </p>
         </>
       )}
@@ -731,6 +771,84 @@ function AssignAssessor({ claim, onChange }: { claim: ClaimRecord; onChange: () 
         </Button>
       </PageState>
     </Card>
+  );
+}
+
+const KYC_TEXT: Record<KycStatus, string> = {
+  verified: 'Verified',
+  failed: 'Failed',
+  needs_manual_review: 'Needs manual review',
+};
+
+/** Identity (KYC) result with the admin's manual review (AC-SAF-05). */
+function KycPanel({ kyc, onChange }: { kyc: KycResult; onChange: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [status, setStatus] = useState<KycStatus>(kyc.status === 'verified' ? 'failed' : 'verified');
+  const [reason, setReason] = useState('');
+  const { busy, error, run, fields } = useAction();
+  if (!kyc.computedStatus) return null;
+  async function save() {
+    const ok = await run(
+      () => api(`/api/v1/claims/${kyc.claimId}/kyc/override`, { method: 'POST', body: { status, reason } }),
+      'Identity check updated.',
+    );
+    if (ok) {
+      setEditing(false);
+      setReason('');
+      onChange();
+    }
+  }
+  return (
+    <details className="kyc" open={kyc.status !== 'verified'}>
+      <summary>
+        Identity check (KYC): <StatusBadge status={kyc.status} />
+        {kyc.override ? <span className="muted"> · reviewed by an admin</span> : null}
+      </summary>
+      <ul className="checks">
+        {kyc.checks.map((c) => (
+          <li key={c.key} className={`check-${c.result}`}>
+            <Icon name={c.result === 'pass' ? 'check' : c.result === 'warn' ? 'alert' : 'x'} size={16} />
+            <span>
+              <strong>{c.label}:</strong> {c.detail}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {kyc.override && (
+        <p className="muted small">
+          Manual review: {KYC_TEXT[kyc.override.status]} (computed: {KYC_TEXT[kyc.computedStatus]}) on{' '}
+          {dateTime(kyc.override.at)}: {kyc.override.reason}
+        </p>
+      )}
+      <p className="muted small">{kyc.note}</p>
+      {editing ? (
+        <div className="kyc-override">
+          <Field label="Result after manual review" required>
+            <select value={status} onChange={(e) => setStatus(e.target.value as KycStatus)}>
+              {(Object.keys(KYC_TEXT) as KycStatus[]).map((k) => (
+                <option key={k} value={k}>
+                  {KYC_TEXT[k]}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Reason (recorded in the audit log)" required error={fields.reason}>
+            <input value={reason} onChange={(e) => setReason(e.target.value)} />
+          </Field>
+          <ErrorNote error={error} shownFields={['reason']} />
+          <Button size="sm" busy={busy} disabled={reason.trim().length < 5} onClick={() => void save()}>
+            Save review
+          </Button>{' '}
+          <Button size="sm" kind="ghost" onClick={() => setEditing(false)}>
+            Cancel
+          </Button>
+        </div>
+      ) : (
+        <Button size="sm" onClick={() => setEditing(true)}>
+          Review identity manually
+        </Button>
+      )}
+    </details>
   );
 }
 

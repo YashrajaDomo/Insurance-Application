@@ -1,5 +1,5 @@
 // Guided claim (AC-CLM-09/10): an assistant walks the claimant through one question at a time -
-// policy, personal details, policy review, what happened, supporting documents (tailored to the policy type and
+// identity verification first (photo ID + KYC check, AC-SAF-05), then policy, personal details, policy review, what happened, supporting documents (tailored to the policy type and
 // read by the AI), previous claims, then a readiness check with follow-up questions and the declaration.
 // The draft is saved on the server after every answer, so a refresh resumes it. The claimant never sees an
 // approve/reject verdict: that is for the claims team, and an admin always makes the final decision.
@@ -15,6 +15,7 @@ import type {
   IntakeCheck,
   IntakeDocument,
   IntakeStep,
+  KycStatus,
   Page,
   Policy,
 } from '../types';
@@ -27,6 +28,7 @@ import { ErrorNote, Notice, PageState } from '../ui/PageState';
 import { StatusBadge } from '../ui/StatusBadge';
 
 const STEP_LABELS: Record<IntakeStep | 'review', string> = {
+  identity: 'Identity',
   policy: 'Policy',
   personal_info: 'Your details',
   policy_review: 'Policy review',
@@ -35,7 +37,15 @@ const STEP_LABELS: Record<IntakeStep | 'review', string> = {
   history: 'Claim history',
   review: 'Review & submit',
 };
-const ORDER: IntakeStep[] = ['policy', 'personal_info', 'policy_review', 'incident', 'documents', 'history'];
+const ORDER: IntakeStep[] = [
+  'identity',
+  'policy',
+  'personal_info',
+  'policy_review',
+  'incident',
+  'documents',
+  'history',
+];
 
 export function ClaimIntakePage() {
   const [params, setParams] = useSearchParams();
@@ -85,7 +95,7 @@ function Me({ children, onChange }: { children: ReactNode; onChange?: () => void
 function Stepper({ intake, reviewing }: { intake: ClaimIntake | null; reviewing: boolean }) {
   const done = new Set(intake?.steps.filter((s) => s.done).map((s) => s.step));
   const current =
-    intake?.status === 'submitted' ? null : reviewing ? 'review' : (intake?.nextStep ?? 'policy');
+    intake?.status === 'submitted' ? null : reviewing ? 'review' : (intake?.nextStep ?? 'identity');
   return (
     <ol className="stepper" aria-label="Claim steps">
       {[...ORDER, 'review' as const].map((s, i) => {
@@ -117,6 +127,13 @@ function StartIntake({ onStarted }: { onStarted: (id: string) => void }) {
   const open = useApi<Page<ClaimIntake>>('/api/v1/claim-intakes?status=open&pageSize=3&sort=-updatedAt');
   const { busy, error, run } = useAction();
 
+  // A client starts with identity verification and picks the policy afterwards.
+  async function startOwn() {
+    const created = await run(() => api<ClaimIntake>('/api/v1/claim-intakes', { method: 'POST', body: {} }));
+    if (created) onStarted(created.id);
+  }
+
+  // Staff file for a client, so the policy (which names the client) comes first; identity is still step 1.
   async function start(policy: Policy, coverageCode: string) {
     const created = await run(async () => {
       const intake = await api<ClaimIntake>('/api/v1/claim-intakes', {
@@ -140,7 +157,8 @@ function StartIntake({ onStarted }: { onStarted: (id: string) => void }) {
           <p>
             Hi {user.name.split(' ')[0]}! I&apos;m the claims assistant. I&apos;ll help you{' '}
             {user.role === 'client' ? 'make your claim' : 'file a claim for your client'} in a few short
-            steps: confirming details, reviewing the policy, describing what happened and collecting the right
+            steps. We start by verifying {user.role === 'client' ? 'your' : "the client's"} identity with a
+            photo ID, then confirm details, review the policy, describe what happened and collect the right
             documents.
           </p>
         </Bot>
@@ -156,8 +174,8 @@ function StartIntake({ onStarted }: { onStarted: (id: string) => void }) {
                     <span>
                       <strong>{d.productName ?? 'Claim'}</strong>
                       <small className="muted">
-                        {d.policyNumber} · {d.coverageName ?? 'coverage not chosen'} · started{' '}
-                        {date(d.createdAt)}
+                        {d.policyNumber ? `${d.policyNumber} · ` : ''}
+                        {d.coverageName ?? 'cover not chosen yet'} · started {date(d.createdAt)}
                       </small>
                     </span>
                     <span className="choice-cta">Continue →</span>
@@ -167,11 +185,28 @@ function StartIntake({ onStarted }: { onStarted: (id: string) => void }) {
             </ul>
           </Bot>
         )}
-        <Bot card>
-          <p>{drafts.length ? 'Or start a new claim: which' : 'Which'} policy and cover is this claim for?</p>
-          <PolicyPicker onPick={start} busy={busy} />
-          <ErrorNote error={error} />
-        </Bot>
+        {user.role === 'client' ? (
+          <Bot card>
+            <p>
+              {drafts.length ? 'Or start a new claim. ' : ''}First I&apos;ll ask for a photo of your passport,
+              driving licence or national ID card, so we can confirm it is really you.
+            </p>
+            <div className="actions">
+              <Button kind="primary" busy={busy} onClick={() => void startOwn()}>
+                <Icon name="lock" size={16} /> Start a new claim
+              </Button>
+            </div>
+            <ErrorNote error={error} />
+          </Bot>
+        ) : (
+          <Bot card>
+            <p>
+              {drafts.length ? 'Or start a new claim: which' : 'Which'} policy and cover is this claim for?
+            </p>
+            <PolicyPicker onPick={start} busy={busy} />
+            <ErrorNote error={error} />
+          </Bot>
+        )}
       </div>
     </section>
   );
@@ -316,28 +351,38 @@ function IntakeChat({ id, onRestart }: { id: string; onRestart: () => void }) {
       <div className="assistant-log" aria-live="polite">
         <Bot>
           <p>
-            Let&apos;s make {you ? 'your' : 'the'} claim on{' '}
-            <strong>{intake.productName ?? 'the policy'}</strong> ({intake.policyNumber}).
+            Let&apos;s make {you ? 'your' : 'the'} claim
+            {intake.policyNumber ? (
+              <>
+                {' '}
+                on <strong>{intake.productName ?? 'the policy'}</strong> ({intake.policyNumber})
+              </>
+            ) : null}
+            . First, {you ? 'we need to confirm who you are' : "we need to confirm the client's identity"}.
           </p>
         </Bot>
 
-        {/* 1. Policy and cover */}
-        {editing === 'policy' ? (
-          <Bot card>
-            <p>Which policy and cover is the claim for?</p>
-            <PolicyPicker
-              busy={busy}
-              current={{ policyId: intake.policyId, coverageCode: intake.coverageCode }}
-              onPick={(p, coverageCode) => void save({ policyId: p.id, coverageCode })}
-            />
-          </Bot>
-        ) : (
-          <Me onChange={open ? () => setEditing('policy') : undefined}>
-            {intake.coverageName ?? intake.coverageCode} on {intake.policyNumber}
-          </Me>
-        )}
+        {/* 1. Identity verification (KYC) */}
+        <Identity intake={intake} onChange={setIntake} />
 
-        {/* 2. Personal details */}
+        {/* 2. Policy and cover */}
+        {reached('policy') &&
+          (editing === 'policy' || !done.has('policy') ? (
+            <Bot card>
+              <p>{done.has('policy') ? 'Which' : 'Thanks. Now, which'} policy and cover is the claim for?</p>
+              <PolicyPicker
+                busy={busy}
+                current={{ policyId: intake.policyId, coverageCode: intake.coverageCode }}
+                onPick={(p, coverageCode) => void save({ policyId: p.id, coverageCode })}
+              />
+            </Bot>
+          ) : (
+            <Me onChange={open ? () => setEditing('policy') : undefined}>
+              {intake.coverageName ?? intake.coverageCode} on {intake.policyNumber}
+            </Me>
+          ))}
+
+        {/* 3. Personal details */}
         {reached('personal_info') &&
           (done.has('personal_info') ? (
             <Me>{you ? 'My details are correct.' : "The client's details are correct."}</Me>
@@ -349,7 +394,7 @@ function IntakeChat({ id, onRestart }: { id: string; onRestart: () => void }) {
             />
           ))}
 
-        {/* 3. Policy review */}
+        {/* 4. Policy review */}
         {reached('policy_review') &&
           (done.has('policy_review') ? (
             <Me>I have reviewed the policy cover.</Me>
@@ -357,7 +402,7 @@ function IntakeChat({ id, onRestart }: { id: string; onRestart: () => void }) {
             <PolicyReview intake={intake} busy={busy} onConfirm={() => void save({ policyReviewed: true })} />
           ))}
 
-        {/* 4. What happened */}
+        {/* 5. What happened */}
         {reached('incident') &&
           (done.has('incident') && editing !== 'incident' ? (
             <Me onChange={open ? () => setEditing('incident') : undefined}>
@@ -369,7 +414,7 @@ function IntakeChat({ id, onRestart }: { id: string; onRestart: () => void }) {
             <Incident intake={intake} busy={busy} fields={fields} onSave={(b) => void save(b)} />
           ))}
 
-        {/* 5. Documents */}
+        {/* 6. Documents */}
         {reached('documents') && (
           <Documents
             intake={intake}
@@ -379,7 +424,7 @@ function IntakeChat({ id, onRestart }: { id: string; onRestart: () => void }) {
           />
         )}
 
-        {/* 6. Previous claims */}
+        {/* 7. Previous claims */}
         {showHistory &&
           (done.has('history') && editing !== 'history' ? (
             <Me onChange={open ? () => setEditing('history') : undefined}>
@@ -394,7 +439,7 @@ function IntakeChat({ id, onRestart }: { id: string; onRestart: () => void }) {
             <History intake={intake} busy={busy} onSave={(b) => void save(b)} />
           ))}
 
-        {/* 7. Review and submit */}
+        {/* 8. Review and submit */}
         {reviewing && <Review intake={intake} onChange={setIntake} />}
 
         {intake.status === 'submitted' && (
@@ -443,6 +488,150 @@ function IntakeChat({ id, onRestart }: { id: string; onRestart: () => void }) {
 
 /* ---------- Steps ---------- */
 
+const KYC_TEXT: Record<KycStatus, { title: string; body: string }> = {
+  verified: {
+    title: 'Identity verified',
+    body: 'The details on the ID match the account.',
+  },
+  failed: {
+    title: 'Some details did not match',
+    body: 'You can carry on with the claim: our claims team will check the identity by hand.',
+  },
+  needs_manual_review: {
+    title: 'ID received',
+    body: 'Our claims team will check the ID by hand. You can carry on with the claim.',
+  },
+};
+
+/** Step 1 (AC-SAF-05): upload a photo ID; once it is read, show the KYC result (matches only, never values). */
+function Identity({ intake, onChange }: { intake: ClaimIntake; onChange: (i: ClaimIntake) => void }) {
+  const user = useUser();
+  const you = user.role === 'client';
+  const { busy, error, run } = useAction();
+  const open = intake.status === 'open';
+  const { progress, kyc } = intake.identity;
+  const ids = intake.documents.filter((d) => d.purpose === 'identity');
+  const latest = ids.at(-1);
+  const reload = () => api<ClaimIntake>(`/api/v1/claim-intakes/${intake.id}`).then(onChange, () => undefined);
+  async function remove(documentId: string) {
+    const next = await run(() =>
+      api<ClaimIntake>(`/api/v1/claim-intakes/${intake.id}/documents/${documentId}`, { method: 'DELETE' }),
+    );
+    if (next) onChange(next);
+  }
+
+  if (progress === 'done') {
+    const text = KYC_TEXT[kyc?.status ?? 'needs_manual_review'];
+    return (
+      <>
+        <Me>
+          <Icon name="lock" size={14} /> {you ? 'My' : "The client's"} photo ID
+          {latest ? `: ${latest.fileName}` : ''}
+        </Me>
+        <Bot card>
+          <div className="kyc-result">
+            <p>
+              <strong>{text.title}</strong> {kyc && <StatusBadge status={kyc.status} />}
+            </p>
+            <p className="muted small">{text.body}</p>
+            {kyc && kyc.checks.length > 0 && (
+              <ul className="checks" aria-label="Identity checks">
+                {kyc.checks.map((c) => (
+                  <li key={c.key} className={`check-${c.result}`}>
+                    <Icon
+                      name={c.result === 'pass' ? 'check' : c.result === 'fail' ? 'x' : 'alert'}
+                      size={16}
+                    />
+                    <span>
+                      <strong>{c.label}</strong> <small className="muted">{c.detail}</small>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {kyc && <small className="muted block">{kyc.note}</small>}
+          </div>
+        </Bot>
+      </>
+    );
+  }
+
+  return (
+    <Bot card>
+      <p>
+        <strong>Step 1: verify {you ? 'your' : "the client's"} identity.</strong> Please upload a clear photo
+        or scan of {you ? 'your' : 'their'} passport, driving licence or national ID card, showing the full
+        name, date of birth and expiry date.
+      </p>
+      {progress === 'reading' && (
+        <p className="msg-pending">
+          <span className="typing" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </span>
+          <span className="muted">Reading the ID…</span>
+        </p>
+      )}
+      {progress === 'retry' && (
+        <Notice tone="warning">
+          {latest?.readStatus === 'unreadable'
+            ? 'We could not read that file. Please upload a sharper photo of the whole ID.'
+            : 'That does not look like an identity document. Please upload a passport, driving licence or national ID card.'}
+        </Notice>
+      )}
+      {ids.length > 0 && (
+        <ul className="doc-list doc-findings">
+          {ids.map((d) => (
+            <li key={d.documentId} className={`read-${d.readStatus}`}>
+              <Icon name="lock" />
+              <span>
+                <strong>{d.fileName}</strong>
+                <small className="block">
+                  {d.readStatus === 'reading' ? 'Reading the ID…' : docFinding(d)}
+                </small>
+              </span>
+              {open && (
+                <Button
+                  size="sm"
+                  kind="ghost"
+                  aria-label={`Remove ${d.fileName}`}
+                  busy={busy}
+                  onClick={() => void remove(d.documentId)}
+                >
+                  <Icon name="trash" size={14} />
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && progress !== 'reading' && (
+        <FileDrop
+          fields={{
+            kind: 'claim_evidence',
+            relatedId: intake.id,
+            ...(you ? {} : { ownerClientId: intake.clientId }),
+          }}
+          attach={(documentId) =>
+            api<ClaimIntake>(`/api/v1/claim-intakes/${intake.id}/documents`, {
+              method: 'POST',
+              body: { documentId, purpose: 'identity' },
+            }).then(onChange)
+          }
+          onAttached={() => void reload()}
+          label="Drop the photo ID here or click to browse"
+        />
+      )}
+      <p className="muted small">
+        <Icon name="lock" size={12} /> The ID is only used to confirm identity for this claim. Its details are
+        compared with the account and are only seen by the claims team.
+      </p>
+      <ErrorNote error={error} />
+    </Bot>
+  );
+}
+
 function PersonalInfo({
   intake,
   busy,
@@ -458,7 +647,7 @@ function PersonalInfo({
   const c = customer.data;
   return (
     <Bot card>
-      <p>First, please check {you ? 'your' : "the client's"} personal details. Are they correct?</p>
+      <p>Next, please check {you ? 'your' : "the client's"} personal details. Are they correct?</p>
       <PageState loading={customer.loading} error={customer.error}>
         {c && (
           <>
@@ -656,7 +845,10 @@ function Documents({
   const user = useUser();
   const { busy, error, run } = useAction();
   const open = intake.status === 'open';
-  const required = intake.checklist.filter((c) => c.required);
+  // The photo ID was handled in step 1, so this step lists supporting evidence only.
+  const checklist = intake.checklist.filter((c) => c.key !== 'id');
+  const evidence = intake.documents.filter((d) => d.purpose === 'evidence');
+  const required = checklist.filter((c) => c.required);
   const reload = () => api<ClaimIntake>(`/api/v1/claim-intakes/${intake.id}`).then(onChange, () => undefined);
   async function remove(documentId: string) {
     const next = await run(() =>
@@ -671,7 +863,7 @@ function Documents({
         {intake.coverageName ? ` (${intake.coverageName})` : ''} we need:
       </p>
       <ul className="checklist" aria-label="Required documents">
-        {intake.checklist.map((c) => (
+        {checklist.map((c) => (
           <li key={c.key} className={`check-${c.state}`}>
             <Icon
               name={c.state === 'satisfied' ? 'check' : c.state === 'pending' ? 'refresh' : 'info'}
@@ -692,9 +884,9 @@ function Documents({
           </li>
         ))}
       </ul>
-      {intake.documents.length > 0 && (
+      {evidence.length > 0 && (
         <ul className="doc-list doc-findings">
-          {intake.documents.map((d) => (
+          {evidence.map((d) => (
             <li key={d.documentId} className={`read-${d.readStatus}`}>
               <Icon name={d.readStatus === 'unreadable' ? 'alert' : 'quote'} />
               <span>
@@ -730,7 +922,7 @@ function Documents({
           attach={(documentId) =>
             api<ClaimIntake>(`/api/v1/claim-intakes/${intake.id}/documents`, {
               method: 'POST',
-              body: { documentId },
+              body: { documentId, purpose: 'evidence' },
             }).then(onChange)
           }
           onAttached={() => void reload()}
@@ -745,7 +937,7 @@ function Documents({
           </Button>
         </div>
       )}
-      {!canContinue && open && required.some((c) => c.state === 'missing') && intake.documents.length > 0 && (
+      {!canContinue && open && required.some((c) => c.state === 'missing') && evidence.length > 0 && (
         <p className="muted small">Some required documents are still missing.</p>
       )}
     </Bot>
@@ -899,8 +1091,10 @@ function Review({ intake, onChange }: { intake: ClaimIntake; onChange: (i: Claim
             <dd>{date(intake.incidentDate)}</dd>
             <dt>Claimed</dt>
             <dd>{money(intake.claimedAmountMinor, currency)}</dd>
+            <dt>Identity</dt>
+            <dd>{intake.identity.progress === 'done' ? 'Photo ID received' : 'Not verified yet'}</dd>
             <dt>Documents</dt>
-            <dd>{intake.documents.length} file(s)</dd>
+            <dd>{intake.documents.filter((d) => d.purpose === 'evidence').length} file(s)</dd>
           </dl>
           {problems.length > 0 && (
             <ul className="checks" aria-label="Things to check">

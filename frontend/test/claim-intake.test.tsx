@@ -36,11 +36,23 @@ const POLICY = {
   createdAt: '2026-01-01T00:00:00Z',
 };
 
-const STEPS = ['policy', 'personal_info', 'policy_review', 'incident', 'documents', 'history'] as const;
+const STEPS = [
+  'identity',
+  'policy',
+  'personal_info',
+  'policy_review',
+  'incident',
+  'documents',
+  'history',
+] as const;
+const VERIFIED: ClaimIntake['identity'] = {
+  progress: 'done',
+  kyc: { status: 'verified', checks: [], note: 'This check does not prove the document is genuine.' },
+};
 
 function intake(over: Partial<ClaimIntake> = {}): ClaimIntake {
   const doneUntil =
-    over.nextStep === undefined ? 1 : over.nextStep === null ? 6 : STEPS.indexOf(over.nextStep);
+    over.nextStep === undefined ? 2 : over.nextStep === null ? STEPS.length : STEPS.indexOf(over.nextStep);
   return {
     id: 'i1',
     clientId: 'c1',
@@ -62,6 +74,7 @@ function intake(over: Partial<ClaimIntake> = {}): ClaimIntake {
     priorClaimsAnswer: null,
     priorClaimsNote: null,
     followUps: [],
+    identity: VERIFIED,
     documents: [],
     checklist: [],
     steps: STEPS.map((step, i) => ({ step, done: i < doneUntil })),
@@ -97,16 +110,81 @@ function renderAt(url: string, role: Role = 'client') {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('guided claim chat', () => {
-  it('[AC-CLM-09] picking a policy and cover starts a saved draft and asks for personal details', async () => {
+  it('[AC-SAF-05] a client starts with identity verification before choosing the policy', async () => {
     const calls: { url: string; method: string; body: unknown }[] = [];
+    const fresh = intake({
+      policyId: null,
+      policyNumber: null,
+      productName: null,
+      coverageCode: null,
+      coverageName: null,
+      nextStep: 'identity',
+      identity: { progress: 'missing', kyc: null },
+    });
     mockFetch((url, init) => {
       const method = init.method ?? 'GET';
       calls.push({ url, method, body: init.body ? JSON.parse(String(init.body)) : undefined });
       if (url.startsWith('/api/v1/claim-intakes?')) return json(emptyPage);
+      if (url === '/api/v1/claim-intakes' && method === 'POST') return json(fresh, 201);
+      if (url === '/api/v1/claim-intakes/i1') return json(fresh);
+      return json({}, 404);
+    });
+    renderAt('/claims/new');
+    await userEvent.click(await screen.findByRole('button', { name: /Start a new claim/ }));
+    expect(await screen.findByText(/Step 1: verify your identity/)).toBeTruthy();
+    expect(calls.find((c) => c.method === 'POST')!.body).toEqual({});
+    expect(screen.getByRole('button', { name: /Drop the photo ID/ })).toBeTruthy();
+    // Nothing else is asked until the ID is in.
+    expect(screen.queryByRole('list', { name: 'Active policies' })).toBeNull();
+    expect(screen.getByText('Identity').closest('li')!.getAttribute('aria-current')).toBe('step');
+  });
+
+  it('[AC-SAF-05] after the ID is read the client sees the identity result, then picks the policy', async () => {
+    const calls: { url: string; method: string; body: unknown }[] = [];
+    const afterId = intake({
+      policyId: null,
+      policyNumber: null,
+      productName: null,
+      coverageCode: null,
+      coverageName: null,
+      nextStep: 'policy',
+      identity: {
+        progress: 'done',
+        kyc: {
+          status: 'failed',
+          checks: [
+            {
+              key: 'name_match',
+              label: 'Name matches the account',
+              result: 'fail',
+              detail: 'does not match',
+            },
+            { key: 'id_not_expired', label: 'ID is not expired', result: 'pass', detail: 'valid' },
+          ],
+          note: 'This check does not prove the document is genuine.',
+        },
+      },
+      documents: [
+        {
+          documentId: 'id1',
+          purpose: 'identity',
+          fileName: 'passport.jpg',
+          contentType: 'image/jpeg',
+          readStatus: 'analyzed',
+          documentType: 'id_document',
+          documentDate: null,
+          totalAmountMinor: null,
+          currency: null,
+          issues: [],
+        },
+      ],
+    });
+    mockFetch((url, init) => {
+      const method = init.method ?? 'GET';
+      calls.push({ url, method, body: init.body ? JSON.parse(String(init.body)) : undefined });
       if (url.startsWith('/api/v1/policies?')) return json({ ...emptyPage, data: [POLICY] });
-      if (url === '/api/v1/claim-intakes' && method === 'POST')
-        return json(intake({ coverageCode: null }), 201);
-      if (url === '/api/v1/claim-intakes/i1') return json(intake());
+      if (url === '/api/v1/claim-intakes/i1' && method === 'PATCH') return json(intake());
+      if (url === '/api/v1/claim-intakes/i1') return json(afterId);
       if (url === '/api/v1/customers/me')
         return json({
           clientId: 'c1',
@@ -121,11 +199,48 @@ describe('guided claim chat', () => {
         });
       return json({}, 404);
     });
-    renderAt('/claims/new');
+    renderAt('/claims/new?intake=i1');
+    expect(await screen.findByText('Some details did not match')).toBeTruthy();
+    expect(screen.getByText(/carry on with the claim/)).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Identity checks' }).textContent).toContain(
+      'Name matches the account',
+    );
+    expect(screen.getByText(/passport\.jpg/)).toBeTruthy();
     await userEvent.click(await screen.findByRole('button', { name: /Standard Auto/ }));
     await userEvent.click(screen.getByRole('button', { name: /Collision/ }));
     expect(await screen.findByText(/please check your personal details/i)).toBeTruthy();
-    expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ policyId: 'p1' });
+    expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual({ policyId: 'p1', coverageCode: 'COLL' });
+  });
+
+  it("[AC-CLM-09] staff pick the client's policy and cover to start a saved draft", async () => {
+    const calls: { url: string; method: string; body: unknown }[] = [];
+    mockFetch((url, init) => {
+      const method = init.method ?? 'GET';
+      calls.push({ url, method, body: init.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.startsWith('/api/v1/claim-intakes?')) return json(emptyPage);
+      if (url.startsWith('/api/v1/policies?')) return json({ ...emptyPage, data: [POLICY] });
+      if (url === '/api/v1/claim-intakes' && method === 'POST')
+        return json(intake({ coverageCode: null }), 201);
+      if (url === '/api/v1/claim-intakes/i1') return json(intake());
+      if (url === '/api/v1/customers/c1')
+        return json({
+          clientId: 'c1',
+          email: 'carol@x',
+          fullName: 'Carol Client',
+          phone: null,
+          dateOfBirth: null,
+          nationalIdMasked: null,
+          address: null,
+          profileComplete: true,
+          createdAt: '',
+        });
+      return json({}, 404);
+    });
+    renderAt('/claims/new', 'agent');
+    await userEvent.click(await screen.findByRole('button', { name: /Standard Auto/ }));
+    await userEvent.click(screen.getByRole('button', { name: /Collision/ }));
+    expect(await screen.findByText(/please check the client's personal details/i)).toBeTruthy();
+    expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ policyId: 'p1', clientId: 'c1' });
     expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual({ coverageCode: 'COLL' });
     expect(screen.getByRole('list', { name: 'Claim steps' })).toBeTruthy();
     expect(await screen.findByText('Carol Client', { selector: 'dd' })).toBeTruthy();
@@ -169,6 +284,7 @@ describe('guided claim chat', () => {
       documents: [
         {
           documentId: 'd1',
+          purpose: 'evidence',
           fileName: 'estimate.pdf',
           contentType: 'application/pdf',
           readStatus: 'analyzed',
@@ -180,6 +296,7 @@ describe('guided claim chat', () => {
         },
         {
           documentId: 'd2',
+          purpose: 'evidence',
           fileName: 'blurry.jpg',
           contentType: 'image/jpeg',
           readStatus: 'unreadable',
@@ -283,6 +400,22 @@ const ASSESSMENT: ClaimAssessment = {
   followedAi: null,
   decidedBy: null,
   decidedAt: null,
+  requiresAdminReview: true,
+  kycStatus: 'failed',
+  evidence: [{ source: 'repair-estimate.pdf', fact: 'Estimate total USD 1,100' }],
+  missingInformation: ['Police report'],
+  validation: [],
+  kyc: {
+    claimId: 'cl1',
+    status: 'failed',
+    computedStatus: 'failed',
+    checks: [
+      { key: 'date_of_birth', label: 'Date of birth', result: 'fail', detail: 'Does not match the profile.' },
+    ],
+    documentId: 'd9',
+    override: null,
+    note: 'This check compares details; it does not prove that the document is authentic.',
+  },
   reasons: ['Estimate matches the claimed amount'],
   concerns: [],
   checks: [
@@ -321,6 +454,35 @@ describe('claim detail', () => {
     expect(screen.queryByText(/going against the AI recommendation/)).toBeNull();
     await userEvent.selectOptions(screen.getByLabelText(/^Decision/), 'reject');
     expect(screen.getByText(/going against the AI recommendation/)).toBeTruthy();
+  });
+
+  it('[AC-SAF-05] admins see the evidence and the identity check, and can record a manual review', async () => {
+    const fetch = mockFetch((url, init) => {
+      if (url === '/api/v1/claims/cl1') return json(CLAIM);
+      if (url === '/api/v1/policies/p1') return json(POLICY);
+      if (url === '/api/v1/claims/cl1/assessment') return json(ASSESSMENT);
+      if (url === '/api/v1/claims/cl1/kyc/override' && init?.method === 'POST')
+        return json({ ...ASSESSMENT.kyc, status: 'verified' });
+      return json(emptyPage);
+    });
+    renderAt('/claims/cl1', 'admin');
+    expect(await screen.findByText(/Estimate total USD 1,100/)).toBeTruthy();
+    expect(screen.getByText('Police report')).toBeTruthy();
+    expect(screen.getByText(/Requires admin review:/).textContent).toMatch(/yes/);
+    expect(screen.getByText(/does not prove that the document is authentic/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Review identity manually' }));
+    await userEvent.type(screen.getByLabelText(/^Reason \(recorded/), 'Checked passport in person');
+    await userEvent.click(screen.getByRole('button', { name: 'Save review' }));
+    await waitFor(() =>
+      expect(
+        fetch.mock.calls.some(([u, i]) => String(u).endsWith('/kyc/override') && i?.method === 'POST'),
+      ).toBe(true),
+    );
+    const call = fetch.mock.calls.find(([u]) => String(u).endsWith('/kyc/override'))!;
+    expect(JSON.parse(String(call[1]!.body))).toEqual({
+      status: 'verified',
+      reason: 'Checked passport in person',
+    });
   });
 
   it('[AC-CLM-13] clients see the progress timeline but no assessment', async () => {

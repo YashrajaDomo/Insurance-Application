@@ -17,8 +17,16 @@ import {
 } from '@insurance/service-kit';
 import { findClaim } from '../claim-store.js';
 import { first } from '../intake-store.js';
+import { KYC_NOTE, KYC_STATUSES } from '../domain/kyc.js';
 
 const idParams = z.object({ id: z.uuid() }).strict();
+
+const kycOverrideBody = z
+  .object({
+    status: z.enum(KYC_STATUSES),
+    reason: z.string().trim().min(5).max(500),
+  })
+  .strict();
 
 const listQuery = listQuerySchema
   .extend({
@@ -53,17 +61,48 @@ interface AssessmentRow {
   followed_ai: boolean | null;
   decided_by: string | null;
   decided_at: Date | string | null;
+  evidence: unknown;
+  missing_information: unknown;
+  validation: unknown;
+  kyc_status: string | null;
+  kyc_checks: unknown;
+  kyc_document_id: string | null;
+  kyc_override_status: string | null;
+  kyc_override_reason: string | null;
+  kyc_overridden_by: string | null;
+  kyc_overridden_at: Date | string | null;
 }
 
 const COLUMNS = `a.claim_id, c.claim_number, c.client_id, c.status AS claim_status, c.claimed_amount_minor, c.currency,
   a.status, a.recommendation, a.confidence, a.suggested_amount_minor, a.summary, a.reasons, a.concerns, a.checks,
   a.documents, a.history, a.model, a.last_error, a.assessed_at, a.requested_at, a.admin_decision, a.followed_ai,
-  a.decided_by, a.decided_at`;
+  a.decided_by, a.decided_at, a.evidence, a.missing_information, a.validation, a.kyc_status, a.kyc_checks,
+  a.kyc_document_id, a.kyc_override_status, a.kyc_override_reason, a.kyc_overridden_by, a.kyc_overridden_at`;
 const FROM = 'claim_assessments a JOIN claims c ON c.id = a.claim_id';
 
 const json = (v: unknown) => (typeof v === 'string' ? (JSON.parse(v) as unknown) : v);
 const iso = (v: Date | string | null) => (v === null ? null : new Date(v).toISOString());
 const numOrNull = (v: number | string | null) => (v === null ? null : Number(v));
+
+/** KYC result (AC-SAF-05): the computed status, the admin's override if any, and the effective status. */
+function toKyc(r: AssessmentRow) {
+  return {
+    claimId: r.claim_id,
+    status: r.kyc_override_status ?? r.kyc_status,
+    computedStatus: r.kyc_status,
+    checks: json(r.kyc_checks),
+    documentId: r.kyc_document_id,
+    override: r.kyc_override_status
+      ? {
+          status: r.kyc_override_status,
+          reason: r.kyc_override_reason,
+          by: r.kyc_overridden_by,
+          at: iso(r.kyc_overridden_at),
+        }
+      : null,
+    note: KYC_NOTE,
+  };
+}
 
 function toAssessment(r: AssessmentRow, full: boolean) {
   const base = {
@@ -84,6 +123,9 @@ function toAssessment(r: AssessmentRow, full: boolean) {
     followedAi: r.followed_ai,
     decidedBy: r.decided_by,
     decidedAt: iso(r.decided_at),
+    // Advisory only (AC-CLM-15, AC-SAF-02): an admin always decides.
+    requiresAdminReview: true,
+    kycStatus: r.kyc_override_status ?? r.kyc_status,
   };
   if (!full) return base;
   return {
@@ -95,11 +137,28 @@ function toAssessment(r: AssessmentRow, full: boolean) {
     history: json(r.history),
     model: r.model,
     lastError: r.last_error,
+    evidence: json(r.evidence),
+    missingInformation: json(r.missing_information),
+    validation: json(r.validation),
+    kyc: toKyc(r),
   };
 }
 
 async function findAssessment(db: Queryable, claimId: string) {
   return first<AssessmentRow>(db, `SELECT ${COLUMNS} FROM ${FROM} WHERE a.claim_id = $1`, [claimId]);
+}
+
+/** Successful admin reads of an assessment or KYC result are audited (AC-SAF-07). */
+async function viewed(db: Db, req: FastifyRequest, p: Principal, action: string, claimId: string) {
+  await recordAudit(db, {
+    actor: p,
+    action,
+    resourceType: 'claim',
+    resourceId: claimId,
+    outcome: 'success',
+    correlationId: req.correlationId,
+    details: {},
+  });
 }
 
 /** Admins only; anyone else gets the same 404 as for a missing claim (AC-CLM-13). Mutations are audited. */
@@ -130,11 +189,58 @@ async function requireAdmin(
 export function registerAssessmentRoutes(app: FastifyInstance, db: Db): void {
   app.get('/v1/claims/:id/assessment', async (req) => {
     const { id } = parse(idParams, req.params);
-    await requireAdmin(db, req, id);
+    const p = await requireAdmin(db, req, id, 'claim.assessment.view');
     if (!(await findClaim(db, id))) throw notFound('Claim');
     const row = await findAssessment(db, id);
     if (!row) throw notFound('Assessment');
+    await viewed(db, req, p, 'claim.assessment.view', id);
     return toAssessment(row, true);
+  });
+
+  // KYC result of a claim (AC-SAF-05), admins only like the assessment.
+  app.get('/v1/claims/:id/kyc', async (req) => {
+    const { id } = parse(idParams, req.params);
+    const p = await requireAdmin(db, req, id, 'claim.kyc.view');
+    const row = (await findClaim(db, id)) ? await findAssessment(db, id) : undefined;
+    if (!row) throw notFound('Claim');
+    await viewed(db, req, p, 'claim.kyc.view', id);
+    return toKyc(row);
+  });
+
+  // Manual KYC review: the admin's result replaces the computed one and is audited with the reason (AC-SAF-05).
+  app.post('/v1/claims/:id/kyc/override', async (req) => {
+    const { id } = parse(idParams, req.params);
+    const p = await requireAdmin(db, req, id, 'claim.kyc.override');
+    const body = parse(kycOverrideBody, req.body);
+    return db.tx(async (tx) => {
+      if (!(await findClaim(tx, id))) throw notFound('Claim');
+      const current = await tx.one<{ kyc_status: string | null; kyc_override_status: string | null }>(
+        'SELECT kyc_status, kyc_override_status FROM claim_assessments WHERE claim_id = $1 FOR UPDATE',
+        [id],
+      );
+      if (!current) throw notFound('Assessment');
+      if (!current.kyc_status) throw conflict('Identity has not been checked yet; wait for the assessment');
+      await tx.query(
+        `UPDATE claim_assessments SET kyc_override_status = $2, kyc_override_reason = $3, kyc_overridden_by = $4,
+           kyc_overridden_at = now(), updated_at = now() WHERE claim_id = $1`,
+        [id, body.status, body.reason, p.userId],
+      );
+      await recordAudit(tx, {
+        actor: p,
+        action: 'claim.kyc.override',
+        resourceType: 'claim',
+        resourceId: id,
+        outcome: 'success',
+        correlationId: req.correlationId,
+        details: {
+          from: current.kyc_override_status ?? current.kyc_status,
+          computed: current.kyc_status,
+          to: body.status,
+          reason: body.reason,
+        },
+      });
+      return toKyc((await findAssessment(tx, id))!);
+    });
   });
 
   // Queue a fresh assessment, e.g. after new evidence was added (also works for claims filed with the plain form).

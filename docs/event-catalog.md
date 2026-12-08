@@ -25,7 +25,7 @@ fixtures, so drift on either side fails CI.
 | Event | Producer | Aggregate | Consumers | Purpose |
 |---|---|---|---|---|
 | `IdentityChanged` | identity-access | user | customer-product, quote-policy, claims, payments-billing, notification-document | Access projection (status, assignments), profile stub creation, user directory |
-| `CustomerUpdated` | customer-product | customer | quote-policy, claims, notification-document | Display names, profile completeness (claims: name match in the AI assessment) |
+| `CustomerUpdated` | customer-product | customer | quote-policy, claims, notification-document | Display names, profile completeness (claims: name match in the AI assessment; KYC compares the ID document's date of birth with `dateOfBirthFingerprint`, a keyed HMAC, never the date itself) |
 | `ProductUpdated` | customer-product | product | quote-policy | Product/pricing snapshot for quoting |
 | `QuoteCreated` | quote-policy | quote | notification-document | Notify client |
 | `QuoteConverted` | quote-policy | quote | notification-document | Notify that a draft policy exists |

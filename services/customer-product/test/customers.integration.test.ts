@@ -141,6 +141,8 @@ describe('updating profiles', () => {
       email: USERS.carol.email,
       fullName: 'Carol C. Client',
       profileComplete: true,
+      // Only a keyed one-way fingerprint of the date of birth, for KYC in claims (AC-SAF-05).
+      dateOfBirthFingerprint: expect.stringMatching(/^fp:dev1:[A-Za-z0-9_-]{43}$/),
       change: 'updated',
     });
     expect(JSON.stringify(events[0])).not.toMatch(/1990-04-12|123-45-6789|555 0199/);

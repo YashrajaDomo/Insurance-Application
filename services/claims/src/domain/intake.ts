@@ -1,7 +1,10 @@
 // Guided claim intake (AC-CLM-09): which steps are done and whether the draft can be submitted. Pure functions.
+// Identity verification (KYC, AC-SAF-05) is the first step of every guided claim.
+import type { AssessedDoc } from './assessment-rules.js';
 import type { ChecklistItem } from './required-documents.js';
 
 export const INTAKE_STEPS = [
+  'identity',
   'policy',
   'personal_info',
   'policy_review',
@@ -21,7 +24,34 @@ export interface IntakeState {
   personalInfoConfirmedAt: string | null;
   policyReviewedAt: string | null;
   priorClaimsAnswer: 'none' | 'related' | 'unrelated' | null;
+  /** Supporting documents (the identity document is not counted). */
   documentCount: number;
+  identity: IdentityProgress;
+}
+
+/**
+ * Where the identity step stands:
+ * - done: an identity document was read (whatever the KYC outcome: a mismatch is reviewed by an admin, it does
+ *   not block the claim), or the reader is unavailable so an admin will check the ID by hand;
+ * - reading: the uploaded ID is still being read;
+ * - retry: the upload could not be read or is not an identity document;
+ * - missing: nothing uploaded yet.
+ */
+export type IdentityProgress = 'missing' | 'reading' | 'retry' | 'done';
+
+export interface IdentityDocInput {
+  purpose: 'identity' | 'evidence';
+  status: AssessedDoc['status'];
+  documentType: string;
+}
+
+export function identityProgress(docs: IdentityDocInput[]): IdentityProgress {
+  if (docs.some((d) => d.documentType === 'id_document' && d.status === 'analyzed')) return 'done';
+  const ids = docs.filter((d) => d.purpose === 'identity');
+  if (ids.some((d) => d.status === 'not_analyzed' || d.status === 'failed')) return 'done';
+  if (ids.some((d) => d.status === null)) return 'reading';
+  if (ids.length) return 'retry';
+  return 'missing';
 }
 
 export interface StepStatus {
@@ -36,6 +66,7 @@ export interface StepStatus {
 export function intakeSteps(s: IntakeState, checklist: ChecklistItem[]): StepStatus[] {
   const missingRequired = checklist.some((c) => c.required && c.state === 'missing');
   const done: Record<IntakeStep, boolean> = {
+    identity: s.identity === 'done',
     policy: Boolean(s.policyId && s.coverageCode),
     personal_info: s.personalInfoConfirmedAt !== null,
     policy_review: s.policyReviewedAt !== null,
@@ -54,6 +85,7 @@ export function nextStep(steps: StepStatus[]): IntakeStep | null {
 /** Field errors that block submission (in addition to the AC-CLM-01 rules applied on submit). */
 export function submissionBlockers(steps: StepStatus[]): { path: string; message: string }[] {
   const labels: Record<IntakeStep, string> = {
+    identity: 'verify your identity with a photo ID',
     policy: 'choose the policy and coverage',
     personal_info: 'confirm your personal details',
     policy_review: 'review your policy',

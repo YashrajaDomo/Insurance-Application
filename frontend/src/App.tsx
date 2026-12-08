@@ -262,6 +262,12 @@ function AppLayout({ user, children }: { user: User; children: ReactNode }) {
           </Button>
         </div>
         <Menu role={user.role} />
+        <div className="sidebar-foot">
+          <Icon name="lock" size={14} />
+          <span>
+            Secure session · <span className="role-tag">{ROLE_TEXT[user.role]}</span>
+          </span>
+        </div>
       </div>
       <div className="backdrop" onClick={() => setDrawerOpen(false)} />
       <div className="main-col">
@@ -321,6 +327,8 @@ function Menu({ role }: { role: Role }) {
     </nav>
   );
 }
+
+const ROLE_TEXT: Record<Role, string> = { client: 'Client', agent: 'Agent', admin: 'Admin' };
 
 const SUBPAGES: Record<string, string> = { new: 'New', compare: 'Compare', preferences: 'Preferences' };
 

@@ -1,0 +1,146 @@
+# CI/CD to Docker Hub: test -> build each microservice image from its own Dockerfile -> push to hub.docker.com
+#                      -> deploy the pushed images with docker-compose.hub.yml -> smoke test.
+# Runs on every push to main that touches app code or Dockerfiles, and on demand (Actions tab -> "Run workflow").
+#
+# One-time setup (GitHub repo -> Settings -> Secrets and variables -> Actions):
+#   secret   DOCKERHUB_TOKEN      a Docker Hub access token with Read & Write scope (hub.docker.com -> Account settings -> Personal access tokens)
+#   variable DOCKERHUB_USERNAME   optional; defaults to yashrajadomo
+name: cd-docker-hub
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'services/**'
+      - 'gateway/**'
+      - 'frontend/**'
+      - 'libs/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig.base.json'
+      - 'scripts/build-service.mjs'
+      - 'infrastructure/postgres/**'
+      - 'docker-compose.hub.yml'
+      - '.github/workflows/cd-docker-hub.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cd-docker-hub
+  cancel-in-progress: false # never interrupt a half-finished push
+
+env:
+  HUB_USER: ${{ vars.DOCKERHUB_USERNAME || 'yashrajadomo' }}
+  VERSION: 1.0.${{ github.run_number }}
+
+jobs:
+  # ---- Stage 1 (CI): the code must pass its unit tests before any image is built ----
+  test:
+    name: 1 unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npm run test:unit
+
+  # ---- Stage 2 (CI): build every image from its own Dockerfile and push it to Docker Hub ----
+  build-push:
+    name: 2 build + push ${{ matrix.service }}
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { service: identity-access, dockerfile: services/identity-access/Dockerfile }
+          - { service: customer-product, dockerfile: services/customer-product/Dockerfile }
+          - { service: quote-policy, dockerfile: services/quote-policy/Dockerfile }
+          - { service: claims, dockerfile: services/claims/Dockerfile }
+          - { service: payments-billing, dockerfile: services/payments-billing/Dockerfile }
+          - { service: notification-document, dockerfile: services/notification-document/Dockerfile }
+          - { service: gateway, dockerfile: gateway/Dockerfile }
+          - { service: frontend, dockerfile: frontend/Dockerfile }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: check the Docker Hub token is configured
+        env: { DOCKERHUB_TOKEN: '${{ secrets.DOCKERHUB_TOKEN }}' }
+        run: |
+          if [ -z "$DOCKERHUB_TOKEN" ]; then
+            echo "::error title=Missing secret::Add DOCKERHUB_TOKEN under Settings > Secrets and variables > Actions"
+            exit 1
+          fi
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ env.HUB_USER }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: build and push ${{ env.HUB_USER }}/insurance-${{ matrix.service }}
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          push: true
+          # 1.0.<run>  = this pipeline run, sha-<commit> = exact source, latest = newest from main
+          tags: |
+            ${{ env.HUB_USER }}/insurance-${{ matrix.service }}:${{ env.VERSION }}
+            ${{ env.HUB_USER }}/insurance-${{ matrix.service }}:sha-${{ github.sha }}
+            ${{ env.HUB_USER }}/insurance-${{ matrix.service }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ env.VERSION }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+      - name: summary
+        run: |
+          echo "### ${{ matrix.service }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Pushed \`${HUB_USER}/insurance-${{ matrix.service }}:${VERSION}\` (also \`latest\`) - https://hub.docker.com/r/${HUB_USER}/insurance-${{ matrix.service }}/tags" >> "$GITHUB_STEP_SUMMARY"
+
+  # ---- Stage 3 (CD): deploy the images just pushed, pulled back from Docker Hub, and smoke test them ----
+  deploy:
+    name: 3 deploy from Docker Hub + smoke test
+    needs: build-push
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      HUB_TAG: 1.0.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: generate throwaway secrets (.env) for this deployment
+        run: node scripts/gen-dev-env.mjs
+      - name: pull the images from Docker Hub
+        run: docker compose -f docker-compose.hub.yml pull
+      - name: start the whole application
+        run: docker compose -f docker-compose.hub.yml up -d --wait --wait-timeout 300
+      - name: running containers
+        run: docker compose -f docker-compose.hub.yml ps --format 'table {{.Name}}\t{{.Image}}\t{{.Status}}'
+      - name: smoke test
+        run: node scripts/smoke.mjs
+      - name: summary
+        run: |
+          {
+            echo "## Deployed ${VERSION} from Docker Hub"
+            echo '```'
+            docker compose -f docker-compose.hub.yml ps --format 'table {{.Name}}\t{{.Image}}\t{{.Status}}'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.hub.yml logs --no-color --tail=100
+      - name: tear down
+        if: always()
+        run: docker compose -f docker-compose.hub.yml down -v --remove-orphans

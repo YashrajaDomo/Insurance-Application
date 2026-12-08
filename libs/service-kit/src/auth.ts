@@ -3,6 +3,7 @@ import type { FastifyRequest } from 'fastify';
 import { AppError, forbidden } from './errors.js';
 import type { Queryable, Tx } from './db.js';
 import type { EventEnvelope } from './events.js';
+import { recordAudit } from './audit.js';
 
 export const ROLES = ['client', 'agent', 'admin'] as const;
 export type Role = (typeof ROLES)[number];
@@ -13,6 +14,14 @@ export interface Principal {
   email?: string;
   /** Raw bearer token, forwarded only to the gateway's downstream calls. */
   token: string;
+}
+
+/** Audit details for a sensitive read checked by AccessPolicy.assertClientAccess (AC-SAF-07). */
+export interface AccessAudit {
+  action: string;
+  resourceType: string;
+  resourceId: string;
+  correlationId: string;
 }
 
 export interface TokenVerifier {
@@ -99,8 +108,26 @@ export class AccessPolicy {
    * Throws NOT_FOUND (not FORBIDDEN) for clients/agents so resource existence is not
    * disclosed across accounts. Admins never hit this branch.
    */
-  async assertClientAccess(p: Principal, clientId: string, resource = 'Resource'): Promise<void> {
-    if (!(await this.canAccessClient(p, clientId))) throw new AppError('NOT_FOUND', `${resource} not found`);
+  async assertClientAccess(
+    p: Principal,
+    clientId: string,
+    resource = 'Resource',
+    audit?: AccessAudit,
+  ): Promise<void> {
+    const allowed = await this.canAccessClient(p, clientId);
+    // Sensitive reads are audited (AC-SAF-07): every denial, and successful reads of someone else's record.
+    if (audit && (!allowed || p.userId !== clientId)) {
+      await recordAudit(this.db, {
+        actor: p,
+        action: audit.action,
+        resourceType: audit.resourceType,
+        resourceId: audit.resourceId,
+        outcome: allowed ? 'success' : 'denied',
+        correlationId: audit.correlationId,
+        details: { clientId },
+      });
+    }
+    if (!allowed) throw new AppError('NOT_FOUND', `${resource} not found`);
   }
 
   /**

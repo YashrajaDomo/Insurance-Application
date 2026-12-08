@@ -23,6 +23,7 @@ export class FakeAi implements AiClient {
       summary: 'Documents support the collision repair.',
       reasons: ['Repair estimate matches the claimed amount'],
       concerns: [],
+      evidence: [{ source: 'automatic_checks', fact: 'Required documents provided' }],
       missingInformation: [],
     }),
   ];

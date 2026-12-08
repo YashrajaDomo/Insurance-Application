@@ -260,13 +260,18 @@ export interface AssistantAnswer {
   model: string | null;
   cached: boolean;
   timings: { embedMs: number; retrievalMs: number; generationMs: number; totalMs: number };
+  /** Prompt and answer checks (AC-SAF-04/06). Optional: older answers may lack it. */
+  safety?: { blocked: boolean; reason?: string; validated: boolean; retried: boolean; fallback: boolean };
 }
 
 // ---- AI claim intake (client-facing: never carries a recommendation) ----
-export type IntakeStep = 'policy' | 'personal_info' | 'policy_review' | 'incident' | 'documents' | 'history';
+export type IntakeStep =
+  'identity' | 'policy' | 'personal_info' | 'policy_review' | 'incident' | 'documents' | 'history';
 
 export interface IntakeDocument {
   documentId: string;
+  /** identity = the photo ID of the first step (KYC); evidence = supporting document. */
+  purpose: 'identity' | 'evidence';
   fileName: string;
   contentType: string | null;
   readStatus: 'reading' | 'analyzed' | 'unreadable' | 'not_analyzed' | 'failed';
@@ -307,6 +312,15 @@ export interface ClaimIntake {
   priorClaimsAnswer: 'none' | 'related' | 'unrelated' | null;
   priorClaimsNote: string | null;
   followUps: { question: string; answer: string | null }[];
+  /** Step 1, identity verification (AC-SAF-05). The checks say whether details match, never the values. */
+  identity: {
+    progress: 'missing' | 'reading' | 'retry' | 'done';
+    kyc: {
+      status: KycStatus;
+      checks: { key: string; label: string; result: 'pass' | 'warn' | 'fail'; detail: string }[];
+      note: string;
+    } | null;
+  };
   documents: IntakeDocument[];
   checklist: ChecklistItem[];
   steps: { step: IntakeStep; done: boolean }[];
@@ -350,9 +364,30 @@ export interface ClaimAssessmentSummary {
   followedAi: boolean | null;
   decidedBy: string | null;
   decidedAt: string | null;
+  /** Always true: the AI only advises, an admin decides (AC-SAF-02). */
+  requiresAdminReview: boolean;
+  kycStatus: KycStatus | null;
+}
+
+export type KycStatus = 'verified' | 'failed' | 'needs_manual_review';
+
+/** Identity (KYC) check of a claim (AC-SAF-05). */
+export interface KycResult {
+  claimId: string;
+  status: KycStatus | null;
+  computedStatus: KycStatus | null;
+  checks: { key: string; label: string; result: 'pass' | 'warn' | 'fail'; detail: string }[];
+  documentId: string | null;
+  override: { status: KycStatus; reason: string; by: string; at: string } | null;
+  note: string;
 }
 
 export interface ClaimAssessment extends ClaimAssessmentSummary {
+  evidence: { source: string; fact: string }[];
+  missingInformation: string[];
+  /** Problems found in the AI's answer and corrected before it was stored (AC-SAF-06). */
+  validation: string[];
+  kyc: KycResult;
   reasons: string[];
   concerns: string[];
   checks: {

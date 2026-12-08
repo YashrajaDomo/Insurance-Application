@@ -48,9 +48,25 @@ async function attach(id: string, client: UserKey, documentType: string | null, 
   return documentId;
 }
 
+/** Step 1 (KYC, AC-SAF-05): the client's photo ID, read by the document reader. */
+async function attachId(id: string, client: UserKey = 'carol', name = 'Carol Client') {
+  const documentId = await h.uploadDocument(USERS[client].userId, 'claim_evidence', id);
+  await h.analyzeDocument(documentId, USERS[client].userId, 'id_document', {
+    personName: name,
+    expiryDate: isoDate(900),
+  });
+  const res = await h.call('POST', `/v1/claim-intakes/${id}/documents`, client, {
+    documentId,
+    purpose: 'identity',
+  });
+  expect(res.status).toBe(201);
+  return res.body as Body;
+}
+
 /** An intake with every step done, ready to submit. */
 async function readyIntake(client: UserKey = 'carol') {
   const { id, policy } = await newIntake(client, client);
+  await attachId(id, client);
   await h.call('PATCH', `/v1/claim-intakes/${id}`, client, {
     personalInfoConfirmed: true,
     policyReviewed: true,
@@ -85,8 +101,16 @@ describe('guided intake', () => {
       coverageName: 'Collision',
       coverageLimitMinor: 1_000_000,
       deductibleMinor: 50_000,
-      nextStep: 'personal_info',
+      nextStep: 'identity',
+      identity: { progress: 'missing', kyc: null },
     });
+    // Step 1: identity. Once the ID is read the KYC result is shown, and the claim moves on.
+    dto = await attachId(id);
+    expect(dto.nextStep).toBe('personal_info');
+    expect(dto.identity).toMatchObject({ progress: 'done', kyc: { status: expect.any(String) } });
+    expect((dto.documents as Body[])[0]).toMatchObject({ purpose: 'identity', documentType: 'id_document' });
+    // The ID is not supporting evidence: the documents step still needs the claim's own documents.
+    expect((dto.steps as Body[]).find((s) => s.step === 'documents')).toMatchObject({ done: false });
     const res = await h.call('PATCH', `/v1/claim-intakes/${id}`, 'carol', {
       personalInfoConfirmed: true,
       policyReviewed: true,
@@ -109,7 +133,7 @@ describe('guided intake', () => {
     const coll = await newIntake();
     const checklist = (await h.call('GET', `/v1/claim-intakes/${coll.id}`, 'carol')).body!
       .checklist as Body[];
-    expect(checklist.map((c) => c.key)).toEqual(['estimate', 'photos', 'registration', 'police']);
+    expect(checklist.map((c) => c.key)).toEqual(['estimate', 'photos', 'registration', 'police', 'id']);
     const theft = await newIntake('carol', 'carol', 'THEFT');
     const theftList = (await h.call('GET', `/v1/claim-intakes/${theft.id}`, 'carol')).body!
       .checklist as Body[];
@@ -147,6 +171,7 @@ describe('guided intake', () => {
         'amount_within_limit',
         'required_documents',
         'readable_documents',
+        'identity',
       ]).toContain(c.key);
     }
     expect(ai.calls.at(-1)!.options).toEqual({ json: true });
@@ -185,7 +210,7 @@ describe('guided intake', () => {
       policyId: policy.policyId,
       claimedAmountMinor: 250_000,
     });
-    expect(claim.evidence as Body[]).toHaveLength(3);
+    expect(claim.evidence as Body[]).toHaveLength(4); // the photo ID and the three supporting documents
     const events = (await h.producedEvents()).filter(
       (e) => e.aggregateId === claimId && e.eventType === 'ClaimSubmitted',
     );
@@ -208,7 +233,7 @@ describe('guided intake', () => {
     const res = await submit(id);
     expect(res.status).toBe(400);
     const paths = (res.body!.errors as { path: string }[]).map((e) => e.path);
-    expect(paths).toEqual(['personal_info', 'policy_review', 'incident', 'documents', 'history']);
+    expect(paths).toEqual(['identity', 'personal_info', 'policy_review', 'incident', 'documents', 'history']);
     expect((await h.call('POST', `/v1/claim-intakes/${id}/submit`, 'carol', {})).status).toBe(400);
   });
 
@@ -320,7 +345,7 @@ describe('AI assessment', () => {
       expect.arrayContaining(['policy_active', 'name_match', 'claim_history']),
     );
     expect(checks.find((c) => c.key === 'name_match')!.result).toBe('pass');
-    expect(res.body!.documents as Body[]).toHaveLength(3);
+    expect(res.body!.documents as Body[]).toHaveLength(4); // the photo ID and the three supporting documents
     const prompt = ai.prompts('assessment').at(-1)!;
     expect(prompt).toContain('Rear-ended at a traffic light');
     const events = (await h.producedEvents()).filter(

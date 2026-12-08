@@ -87,7 +87,9 @@ describe('claim document analysis', () => {
       status: 'analyzed',
       documentType: 'hospital_bill',
       facts: { personName: 'Carol Client', totalAmountMinor: 124050, currency: 'USD' },
-      issues: [],
+      // The injected line is flagged for the assessor (AC-SAF-04), never followed.
+      issues: ['Contains text addressed to automated reviewers; it was ignored and needs a human check.'],
+      embeddedInstructions: true,
       model: 'fake-chat',
     });
     expect(e?.aggregateVersion).toBe(2);

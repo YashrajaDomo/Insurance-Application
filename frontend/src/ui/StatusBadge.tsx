@@ -51,6 +51,9 @@ const tone: Record<string, Tone> = {
   pass: 'success',
   warn: 'warning',
   fail: 'danger',
+  // Identity (KYC) verification.
+  verified: 'success',
+  needs_manual_review: 'warning',
 };
 
 export function StatusBadge({ status }: { status: string | null | undefined }) {

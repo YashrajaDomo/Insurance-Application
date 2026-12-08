@@ -2,6 +2,7 @@
 // IdentityChanged, and offers small helpers to publish policy/document/payment events and call the API.
 import { randomUUID, createHash } from 'node:crypto';
 import {
+  cipherFromConfig,
   InMemoryBroker,
   makeEvent,
   type AiClient,
@@ -142,13 +143,28 @@ export async function setup(opts: { ai?: AiClient } = {}) {
     );
   }
 
-  async function customerUpdated(key: UserKey, fullName: string, profileComplete = true) {
+  async function customerUpdated(
+    key: UserKey,
+    fullName: string,
+    profileComplete = true,
+    extra: { dateOfBirth?: string | null } = {},
+  ) {
     const u = USERS[key];
+    // customer-product sends only a keyed fingerprint of the date of birth (AC-CUS-03); same dev key ring here.
+    const dob =
+      'dateOfBirth' in extra
+        ? {
+            dateOfBirthFingerprint: extra.dateOfBirth
+              ? cipherFromConfig({ NODE_ENV: 'test' }).fingerprint(extra.dateOfBirth)
+              : null,
+          }
+        : {};
     return publish('CustomerUpdated', 'customer', u.userId, {
       clientId: u.userId,
       email: `${key}@insure.local`,
       fullName,
       profileComplete,
+      ...dob,
       change: 'updated',
     });
   }

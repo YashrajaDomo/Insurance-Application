@@ -10,6 +10,7 @@ import {
   type DocType,
   type ProductLine,
 } from './required-documents.js';
+import { kycSummary, verifyKyc, type DobOnFile, type KycResult } from './kyc.js';
 
 export type CheckResult = 'pass' | 'warn' | 'fail';
 
@@ -30,6 +31,9 @@ export interface DocFacts {
   totalAmountMinor?: number;
   currency?: string;
   summary?: string;
+  /** Identity documents only (KYC, AC-SAF-05). */
+  dateOfBirth?: string;
+  expiryDate?: string;
 }
 
 export interface AssessedDoc {
@@ -39,6 +43,8 @@ export interface AssessedDoc {
   documentType: DocType;
   facts: DocFacts;
   issues: string[];
+  /** The reader found text addressed to an AI or reviewer in the document (AC-SAF-04). */
+  embeddedInstructions?: boolean;
 }
 
 export interface PriorClaim {
@@ -70,7 +76,11 @@ export interface AssessmentInput {
     productLine: ProductLine | null;
     productName?: string | null | undefined;
   };
-  customer: { fullName?: string | undefined; profileComplete?: boolean | undefined };
+  customer: {
+    fullName?: string | undefined;
+    profileComplete?: boolean | undefined;
+    dateOfBirthOnFile?: DobOnFile | null | undefined;
+  };
   documents: AssessedDoc[];
   priorClaims: PriorClaim[];
   intake?:
@@ -123,6 +133,11 @@ export function checklistFor(
     name: input.claim.coverageName,
   });
   return documentChecklist(reqs, input.documents);
+}
+
+/** KYC result of the claim's documents against the profile (AC-SAF-05). */
+export function kycFor(input: Pick<AssessmentInput, 'customer' | 'documents' | 'today'>): KycResult {
+  return verifyKyc({ customer: input.customer, documents: input.documents, today: input.today });
 }
 
 export function runChecks(input: AssessmentInput): Check[] {
@@ -197,6 +212,17 @@ export function runChecks(input: AssessmentInput): Check[] {
     );
   }
 
+  // Identity (KYC, AC-SAF-05). Shown to the client so they can fix it; never blocks submission, because an
+  // assessor reviews anything that is not verified.
+  const kyc = kycFor(input);
+  add(
+    'identity',
+    'Identity document matches your profile',
+    kyc.status === 'verified' ? 'pass' : 'warn',
+    kycSummary(kyc),
+    true,
+  );
+
   // 3. Consistency of the documents with the claim (admin only).
   const analysed = documents.filter((d) => d.status === 'analyzed');
   const named = analysed.filter((d) => d.facts.personName);
@@ -248,6 +274,15 @@ export function runChecks(input: AssessmentInput): Check[] {
         : documented + 100 < claim.claimedAmountMinor
           ? `Documents total ${formatMinor(documented, claim.currency)}, less than the ${formatMinor(claim.claimedAmountMinor, claim.currency)} claimed.`
           : `Documents total ${formatMinor(documented, claim.currency)} for ${formatMinor(claim.claimedAmountMinor, claim.currency)} claimed.`,
+    );
+  }
+  const instructed = documents.filter((d) => d.embeddedInstructions);
+  if (instructed.length) {
+    add(
+      'document_instructions',
+      'Documents contain no instructions to reviewers',
+      'fail',
+      `${instructed.map((d) => d.fileName).join(', ')} contain text addressed to an AI or reviewer. It was ignored; check these files by hand.`,
     );
   }
   const issues = documents.flatMap((d) => d.issues.map((i) => `${d.fileName}: ${i}`));
@@ -331,6 +366,7 @@ export type Recommendation = 'approve' | 'reject' | 'needs_more_info';
 export function rulesRecommendation(checks: Check[], claimedAmountMinor: number) {
   const fails = checks.filter((c) => c.result === 'fail');
   const warns = checks.filter((c) => c.result === 'warn');
+  // A clean claim is the only "approve"; anything flagged needs a human look (AC-SAF-02).
   const recommendation: Recommendation = fails.some((c) => c.key === 'duplicate' || c.key === 'policy_active')
     ? 'reject'
     : fails.length || warns.length
@@ -338,7 +374,7 @@ export function rulesRecommendation(checks: Check[], claimedAmountMinor: number)
       : 'approve';
   return {
     recommendation,
-    confidence: 0.5,
+    confidence: recommendation === 'approve' ? 0.7 : 0.5,
     suggestedAmountMinor: recommendation === 'approve' ? claimedAmountMinor : null,
     summary:
       recommendation === 'approve'
@@ -346,5 +382,13 @@ export function rulesRecommendation(checks: Check[], claimedAmountMinor: number)
         : `Rules-only result (AI review not available): ${fails.length} failed and ${warns.length} flagged check(s) need a human look.`,
     reasons: checks.filter((c) => c.result === 'pass').map((c) => c.detail),
     concerns: [...fails, ...warns].map((c) => `${c.label}: ${c.detail}`),
+    evidence: checks
+      .filter((c) => c.result !== 'pass')
+      .concat(checks.filter((c) => c.result === 'pass'))
+      .slice(0, 8)
+      .map((c) => ({ source: 'automatic_checks', fact: `${c.label}: ${c.detail}` })),
+    missingInformation: checks
+      .filter((c) => (c.key === 'required_documents' || c.key === 'identity') && c.result !== 'pass')
+      .map((c) => c.detail),
   };
 }

@@ -74,7 +74,12 @@ export function registerCustomerRoutes(app: FastifyInstance, db: Db, cipher: Fie
   app.get('/v1/customers/:clientId', async (req) => {
     const p = requirePrincipal(req);
     const { clientId } = parse(clientIdParams, req.params);
-    await policy.assertClientAccess(p, clientId, 'Customer');
+    await policy.assertClientAccess(p, clientId, 'Customer', {
+      action: 'customer.view',
+      resourceType: 'customer',
+      resourceId: clientId,
+      correlationId: req.correlationId,
+    });
     const row = await findCustomerRow(db, clientId);
     if (!row) throw notFound('Customer');
     return toCustomer(row, cipher);
@@ -145,6 +150,9 @@ export function registerCustomerRoutes(app: FastifyInstance, db: Db, cipher: Fie
               email: updated.email,
               fullName: updated.fullName,
               profileComplete,
+              // Lets claims check identity documents (KYC, AC-SAF-05) without receiving the date itself
+              // (AC-CUS-03): a keyed one-way fingerprint. null = not on the profile.
+              dateOfBirthFingerprint: dateOfBirth ? cipher.fingerprint(dateOfBirth) : null,
               change: 'updated',
             },
           },

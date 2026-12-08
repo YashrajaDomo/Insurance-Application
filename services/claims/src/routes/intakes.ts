@@ -17,13 +17,14 @@ import {
   runListQuery,
   type AiClient,
   type Db,
+  type FieldCipher,
   type Logger,
   type Principal,
   type Tx,
 } from '@insurance/service-kit';
 import { formatMinor, runChecks } from '../domain/assessment-rules.js';
 import { buildFollowUpMessages, parseFollowUps } from '../domain/assessment-prompt.js';
-import { submissionBlockers, intakeSteps } from '../domain/intake.js';
+import { submissionBlockers } from '../domain/intake.js';
 import { throwIfErrors, utcToday } from '../domain/claim-state.js';
 import {
   findIntake,
@@ -36,6 +37,7 @@ import {
 import { findPolicy } from '../policies.js';
 import { submitClaimTx } from '../submit.js';
 import { ifMatchVersion } from './claims.js';
+import { assertSafeClaimText } from '../text-guard.js';
 
 const idParams = z.object({ id: z.uuid() }).strict();
 const docParams = z.object({ id: z.uuid(), documentId: z.uuid() }).strict();
@@ -65,7 +67,10 @@ const updateBody = z
   .strict()
   .refine((b) => Object.keys(b).length > 0, { message: 'at least one field is required' });
 
-const documentBody = z.object({ documentId: z.uuid() }).strict();
+// purpose 'identity' = the photo ID of the first step (KYC, AC-SAF-05); default: supporting evidence.
+const documentBody = z
+  .object({ documentId: z.uuid(), purpose: z.enum(['identity', 'evidence']).optional() })
+  .strict();
 const submitBody = z.object({ declaration: z.literal(true) }).strict();
 
 const listQuery = listQuerySchema
@@ -124,7 +129,7 @@ async function audit(tx: Tx, req: FastifyRequest, p: Principal, action: string, 
 export function registerIntakeRoutes(
   app: FastifyInstance,
   db: Db,
-  deps: { ai?: AiClient | undefined; logger: Logger },
+  deps: { ai?: AiClient | undefined; logger: Logger; cipher?: FieldCipher | undefined },
 ): void {
   // Start an intake: a client for themself, an agent for an assigned client (AC-CLM-09/16).
   app.post('/v1/claim-intakes', async (req, reply) => {
@@ -147,7 +152,7 @@ export function registerIntakeRoutes(
         [id, clientId, p.userId, body.policyId ?? null],
       );
       await audit(tx, req, p, 'claim_intake.create', id, { clientId });
-      return intakeDto(tx, (await findIntake(tx, id))!);
+      return intakeDto(tx, (await findIntake(tx, id))!, deps.cipher);
     });
     return reply.status(201).header('ETag', `"${dto.version}"`).send(dto);
   });
@@ -175,13 +180,13 @@ export function registerIntakeRoutes(
       defaultSort: '-updatedAt',
       query: q,
     });
-    return { data: await Promise.all(page.data.map((r) => intakeDto(db, r))), page: page.page };
+    return { data: await Promise.all(page.data.map((r) => intakeDto(db, r, deps.cipher))), page: page.page };
   });
 
   app.get('/v1/claim-intakes/:id', async (req, reply) => {
     const { id } = parse(idParams, req.params);
     const r = await loadAccessibleIntake(db, req, id);
-    const dto = await intakeDto(db, r);
+    const dto = await intakeDto(db, r, deps.cipher);
     return reply.header('ETag', `"${dto.version}"`).send(dto);
   });
 
@@ -190,6 +195,13 @@ export function registerIntakeRoutes(
     const { id } = parse(idParams, req.params);
     const p = await requireEditor(db, req, 'claim_intake.update', id);
     const body = parse(updateBody, req.body);
+    assertSafeClaimText([
+      ['description', body.description],
+      ['priorClaimsNote', body.priorClaimsNote],
+      ...(body.followUpAnswers ?? []).map(
+        (f, i) => [`followUpAnswers.${i}.answer`, f.answer] as [string, string],
+      ),
+    ]);
     const expected = ifMatchVersion(req.headers['if-match']);
     await loadAccessibleIntake(db, req, id, 'claim_intake.update');
 
@@ -251,7 +263,7 @@ export function registerIntakeRoutes(
         params,
       );
       await audit(tx, req, p, 'claim_intake.update', id, { fields: Object.keys(body) });
-      return intakeDto(tx, (await findIntake(tx, id))!);
+      return intakeDto(tx, (await findIntake(tx, id))!, deps.cipher);
     });
     return reply.header('ETag', `"${dto.version}"`).send(dto);
   });
@@ -283,14 +295,17 @@ export function registerIntakeRoutes(
       if (Number(count?.n ?? 0) >= 20)
         throwIfErrors([{ path: 'documentId', message: 'at most 20 documents per claim' }]);
       await tx.query(
-        `INSERT INTO claim_intake_documents (intake_id, document_id, added_by) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
-        [id, body.documentId, p.userId],
+        `INSERT INTO claim_intake_documents (intake_id, document_id, added_by, purpose) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
+        [id, body.documentId, p.userId, body.purpose ?? 'evidence'],
       );
       await tx.query('UPDATE claim_intakes SET version = version + 1, updated_at = now() WHERE id = $1', [
         id,
       ]);
-      await audit(tx, req, p, 'claim_intake.document.add', id, { documentId: body.documentId });
-      return intakeDto(tx, (await findIntake(tx, id))!);
+      await audit(tx, req, p, 'claim_intake.document.add', id, {
+        documentId: body.documentId,
+        purpose: body.purpose ?? 'evidence',
+      });
+      return intakeDto(tx, (await findIntake(tx, id))!, deps.cipher);
     });
     return reply.status(201).send(dto);
   });
@@ -310,7 +325,7 @@ export function registerIntakeRoutes(
         id,
       ]);
       await audit(tx, req, p, 'claim_intake.document.remove', id, { documentId });
-      return intakeDto(tx, (await findIntake(tx, id))!);
+      return intakeDto(tx, (await findIntake(tx, id))!, deps.cipher);
     });
   });
 
@@ -323,7 +338,7 @@ export function registerIntakeRoutes(
     if (r.status !== 'open') throw conflict(`Claim intake is ${r.status}`);
 
     const policy = r.policy_id ? await findPolicy(db, r.policy_id) : undefined;
-    const input = await intakeAssessmentInput(db, r, policy, utcToday());
+    const input = await intakeAssessmentInput(db, r, policy, utcToday(), deps.cipher);
     const checks = input
       ? runChecks(input)
           .filter((c) => c.clientVisible)
@@ -371,7 +386,7 @@ export function registerIntakeRoutes(
     }
 
     const fresh = (await findIntake(db, id))!;
-    const dto = await intakeDto(db, fresh);
+    const dto = await intakeDto(db, fresh, deps.cipher);
     const blockers = submissionBlockers(dto.steps);
     return {
       ready: blockers.length === 0 && !checks.some((c) => c.result === 'fail'),
@@ -393,29 +408,11 @@ export function registerIntakeRoutes(
 
     const result = await db.tx(async (tx) => {
       const r = (await findIntake(tx, id, true))!;
-      if (r.status === 'submitted') return { status: 200, dto: await intakeDto(tx, r) };
+      if (r.status === 'submitted') return { status: 200, dto: await intakeDto(tx, r, deps.cipher) };
       if (r.status !== 'open') throw conflict(`Claim intake is ${r.status}`);
-      const before = await intakeDto(tx, r);
-      throwIfErrors(
-        submissionBlockers(
-          intakeSteps(
-            {
-              status: r.status,
-              policyId: r.policy_id,
-              coverageCode: r.coverage_code,
-              incidentDate: r.incident_date,
-              description: r.description,
-              claimedAmountMinor: before.claimedAmountMinor,
-              personalInfoConfirmedAt: before.personalInfoConfirmedAt,
-              policyReviewedAt: before.policyReviewedAt,
-              priorClaimsAnswer: r.prior_claims_answer,
-              documentCount: before.documents.length,
-            },
-            before.checklist,
-          ),
-        ),
-        'The claim is not complete yet',
-      );
+      const before = await intakeDto(tx, r, deps.cipher);
+      // Same step rules as the client sees (identity first, then the claim itself).
+      throwIfErrors(submissionBlockers(before.steps), 'The claim is not complete yet');
 
       const claim = await submitClaimTx(
         tx,
@@ -451,7 +448,7 @@ export function registerIntakeRoutes(
         claimId: claim.id,
         claimNumber: claim.claimNumber,
       });
-      return { status: 201, dto: await intakeDto(tx, (await findIntake(tx, id))!) };
+      return { status: 201, dto: await intakeDto(tx, (await findIntake(tx, id))!, deps.cipher) };
     });
     if (result.status === 200) reply.header('Idempotent-Replayed', 'true');
     return reply.status(result.status).send(result.dto);
@@ -468,7 +465,7 @@ export function registerIntakeRoutes(
         [id],
       );
       await audit(tx, req, p, 'claim_intake.abandon', id);
-      return intakeDto(tx, (await findIntake(tx, id))!);
+      return intakeDto(tx, (await findIntake(tx, id))!, deps.cipher);
     });
   });
 }

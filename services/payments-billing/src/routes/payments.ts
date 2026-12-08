@@ -237,7 +237,12 @@ export function paymentRoutes(app: FastifyInstance, deps: Deps) {
     const { id } = parse(idParam, req.params);
     const row = await deps.db.one<PaymentRow>('SELECT * FROM payments WHERE id = $1', [id]);
     if (!row) throw notFound('Payment');
-    await policy.assertClientAccess(principal, row.client_id, 'Payment');
+    await policy.assertClientAccess(principal, row.client_id, 'Payment', {
+      action: 'payment.view',
+      resourceType: 'payment',
+      resourceId: id,
+      correlationId: req.correlationId,
+    });
     return paymentJson(row);
   });
 }

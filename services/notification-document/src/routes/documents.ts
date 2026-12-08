@@ -94,16 +94,29 @@ export function registerDocumentRoutes(app: FastifyInstance, db: Db, storage: Do
     throw notFound('Client');
   }
 
-  /** Loads a document the caller may access; otherwise 404 (no existence disclosure). */
-  async function loadAccessible(req: FastifyRequest) {
+  /**
+   * Loads a document the caller may access; otherwise 404 (no existence disclosure). Every access to a
+   * sensitive file is audited (AC-SAF-07): who, role, which document, view or download, success or denied —
+   * metadata only, never the file contents.
+   */
+  async function loadAccessible(req: FastifyRequest, action: 'document.view' | 'document.download') {
     const user = requirePrincipal(req);
     const { id } = parse(idParams, req.params);
     const doc = await db.one<DocumentDto & { storageKey: string }>(
       `SELECT ${DOCUMENT_COLUMNS}, storage_key AS "storageKey" FROM documents WHERE id = $1`,
       [id],
     );
-    if (!doc) throw notFound('Document');
-    await policy.assertClientAccess(user, doc.ownerClientId, 'Document');
+    const allowed = doc ? await policy.canAccessClient(user, doc.ownerClientId) : false;
+    await recordAudit(db, {
+      actor: user,
+      action,
+      resourceType: 'document',
+      resourceId: id,
+      outcome: allowed ? 'success' : 'denied',
+      correlationId: req.correlationId,
+      details: doc ? { kind: doc.kind, ownerClientId: doc.ownerClientId } : { reason: 'not_found' },
+    });
+    if (!doc || !allowed) throw notFound('Document');
     return doc;
   }
 
@@ -201,12 +214,12 @@ export function registerDocumentRoutes(app: FastifyInstance, db: Db, storage: Do
   });
 
   app.get('/v1/documents/:id', async (req) => {
-    const { storageKey: _storageKey, ...doc } = await loadAccessible(req);
+    const { storageKey: _storageKey, ...doc } = await loadAccessible(req, 'document.view');
     return doc;
   });
 
   app.get('/v1/documents/:id/content', async (req, reply) => {
-    const doc = await loadAccessible(req);
+    const doc = await loadAccessible(req, 'document.download');
     const stream = await storage.read(doc.storageKey).catch(() => {
       throw notFound('Document content');
     });

@@ -1,17 +1,31 @@
-// RAG answering: question -> query embedding -> pgvector search restricted to the caller's documents ->
-// context selection -> GPT-OSS answer with numbered citations. Informational only: the model has no tools
+// RAG answering (AC-AI-06, AC-SAF-01/02/04/06): prompt validation -> hybrid retrieval (pattern/keyword full-text
+// search + pgvector similarity, both restricted to the caller's documents) -> fusion and relevance check -> LLM
+// answer with numbered citations -> response validation (one stricter retry, then a safe fallback). Informational only: the model has no tools
 // and this service has no write path, so it cannot change claims, policies, payments or customer data.
 import { createHash } from 'node:crypto';
-import { AppError, type Db, type Logger, type Principal } from '@insurance/service-kit';
 import {
+  AppError,
+  analyzeQuery,
+  fuseResults,
+  scanUntrustedText,
+  screenPrompt,
+  toPrefixTsQuery,
+  type Db,
+  type Logger,
+  type Principal,
+  type PromptRejection,
+} from '@insurance/service-kit';
+import {
+  MAX_QUESTION_CHARS,
   NO_CONTEXT_ANSWER,
+  UNVERIFIED_ANSWER,
   buildMessages,
-  citedIndexes,
+  strictRetryInstruction,
+  validateAnswer,
   cleanQuestion,
   excerpt,
   normalizeForCache,
   retrievalQuery,
-  selectContext,
   type ChatTurn,
   type RetrievedChunk,
 } from '../domain/rag.js';
@@ -35,8 +49,17 @@ export interface AnswerSource {
   pageStart: number | null;
   pageEnd: number | null;
   score: number;
+  retrieval: 'vector' | 'keyword' | 'hybrid';
   excerpt: string;
   cited: boolean;
+}
+
+export interface AnswerSafety {
+  blocked: boolean;
+  reason?: PromptRejection;
+  validated: boolean;
+  retried: boolean;
+  fallback: boolean;
 }
 
 export interface AskResult {
@@ -46,6 +69,7 @@ export interface AskResult {
   sources: AnswerSource[];
   model: string | null;
   cached: boolean;
+  safety: AnswerSafety;
   timings: { embedMs: number; retrievalMs: number; generationMs: number; totalMs: number };
 }
 
@@ -55,6 +79,8 @@ export interface AssistantOptions {
   maxContextChars: number;
   cacheTtlMs: number;
   cacheMaxEntries: number;
+  /** Share of the question's keywords a keyword-only result must contain (hybrid relevance check). */
+  minKeywordCoverage?: number;
 }
 
 /** Small LRU with TTL (Map keeps insertion order). */
@@ -164,11 +190,74 @@ export class Assistant {
     });
   }
 
+  /**
+   * Keyword (full-text) search over the same chunks with the same access filter (AC-SAF-01). The tsquery is
+   * built from sanitised keywords only; the score is ts_rank_cd normalised to 0..1.
+   */
+  async retrieveByKeywords(
+    user: Principal,
+    keywords: string[],
+    categories: string[] | undefined,
+    limit: number,
+  ): Promise<RetrievedChunk[]> {
+    const tsquery = toPrefixTsQuery(keywords);
+    if (!tsquery) return [];
+    const params: unknown[] = [tsquery];
+    const where = [
+      `d.status = 'indexed'`,
+      'c.document_version = d.version',
+      kbAccessPredicate(user, 'c.', params),
+      `to_tsvector('simple', c.content) @@ to_tsquery('simple', $1)`,
+    ];
+    if (categories?.length) {
+      params.push(categories);
+      where.push(`c.category = ANY($${params.length}::text[])`);
+    }
+    params.push(limit);
+    const rows = await this.db.query<RetrievedChunk>(
+      `SELECT c.id AS "chunkId", c.document_id AS "documentId", d.title AS "documentTitle",
+              d.file_name AS "fileName", c.category, c.chunk_index AS "chunkIndex", c.section,
+              c.page_start AS "pageStart", c.page_end AS "pageEnd", c.content,
+              ts_rank_cd(to_tsvector('simple', c.content), to_tsquery('simple', $1), 32) AS score
+       FROM kb_chunks c JOIN kb_documents d ON d.id = c.document_id
+       WHERE ${where.join(' AND ')}
+       ORDER BY score DESC, c.id
+       LIMIT $${params.length}`,
+      params,
+    );
+    return rows.map((r) => ({ ...r, score: Number(r.score) }));
+  }
+
   async ask(user: Principal, input: AskInput): Promise<AskResult> {
     const started = Date.now();
-    const question = cleanQuestion(input.question);
-    const history = input.history ?? [];
     const timings = { embedMs: 0, retrievalMs: 0, generationMs: 0, totalMs: 0 };
+    const safety: AnswerSafety = { blocked: false, validated: false, retried: false, fallback: false };
+
+    // 0. Prompt validation before anything reaches the model (AC-SAF-04). History is client-supplied too:
+    //    user turns that fail the screen and assistant turns with embedded instructions are dropped.
+    const screen = screenPrompt(input.question, { maxChars: MAX_QUESTION_CHARS });
+    if (!screen.ok) {
+      timings.totalMs = Date.now() - started;
+      this.logger.warn(
+        { role: user.role, reason: screen.reason, questionChars: input.question.length },
+        'assistant question blocked by prompt validation',
+      );
+      return {
+        answer: screen.message,
+        grounded: false,
+        sources: [],
+        model: null,
+        cached: false,
+        safety: { ...safety, blocked: true, reason: screen.reason },
+        timings,
+      };
+    }
+    const question = cleanQuestion(screen.text);
+    const history = (input.history ?? []).filter((t) =>
+      t.role === 'user'
+        ? screenPrompt(t.content, { maxChars: 8000 }).ok
+        : scanUntrustedText(t.content).length === 0,
+    );
 
     const cacheKey = hash(
       [
@@ -192,8 +281,11 @@ export class Assistant {
       throw this.unavailable(user, new AiError(this.ai.embeddingProblem()!, 'not_configured', false));
     }
 
-    // 1. Query embedding (same model as the chunks).
+    // 1. Query understanding: normalisation, insurance question patterns and keywords.
     const queryText = retrievalQuery(question, history);
+    const analysis = analyzeQuery(queryText);
+
+    // 2. Query embedding (same model as the chunks).
     let vector = this.queryVectors.get(queryText);
     const t0 = Date.now();
     if (!vector) {
@@ -207,51 +299,93 @@ export class Assistant {
     }
     timings.embedMs = Date.now() - t0;
 
-    // 2. Vector search with the access filter inside the query, then threshold + context budget.
+    // 3. Hybrid search: vector + keyword, both with the access filter inside the query, then fusion,
+    //    de-duplication, relevance check and context budget.
     const t1 = Date.now();
-    let candidates: RetrievedChunk[];
+    let byVector: RetrievedChunk[];
+    let byKeyword: RetrievedChunk[];
     try {
-      candidates = await this.retrieve(user, vector, input.categories, this.o.topK * 3);
+      [byVector, byKeyword] = await Promise.all([
+        this.retrieve(user, vector, input.categories, this.o.topK * 3),
+        this.retrieveByKeywords(user, analysis.keywords, input.categories, this.o.topK * 3),
+      ]);
     } catch (err) {
-      this.logger.error({ err }, 'vector search failed');
+      this.logger.error({ err }, 'document search failed');
       throw new AppError('DEPENDENCY_UNAVAILABLE', 'Document search is temporarily unavailable');
     }
-    const context = selectContext(candidates, {
+    const withId = (c: RetrievedChunk) => ({ ...c, id: c.chunkId });
+    const context = fuseResults(byVector.map(withId), byKeyword.map(withId), {
       topK: this.o.topK,
-      minScore: this.o.minScore,
       maxChars: this.o.maxContextChars,
+      minVectorScore: this.o.minScore,
+      minKeywordCoverage: this.o.minKeywordCoverage ?? 0.5,
+      keywords: analysis.focus,
     });
     timings.retrievalMs = Date.now() - t1;
+    const flagged = context.filter((c) => scanUntrustedText(c.content).length).length;
+    if (flagged)
+      this.logger.warn({ flagged }, 'retrieved excerpts contain instruction-like text (treated as data)');
 
-    // 3. No relevant context -> clear fallback; the LLM is not asked to answer from general knowledge.
+    // 4. No relevant context -> clear fallback; the LLM is not asked to answer from general knowledge.
     if (context.length === 0) {
       timings.totalMs = Date.now() - started;
       this.logger.info(
         {
           role: user.role,
           questionChars: question.length,
-          candidates: candidates.length,
-          topScore: candidates[0]?.score ?? null,
+          vectorCandidates: byVector.length,
+          keywordCandidates: byKeyword.length,
+          patterns: analysis.patterns,
+          topScore: byVector[0]?.score ?? null,
           timings,
         },
         'assistant found no relevant context',
       );
-      return { answer: NO_CONTEXT_ANSWER, grounded: false, sources: [], model: null, cached: false, timings };
+      return {
+        answer: NO_CONTEXT_ANSWER,
+        grounded: false,
+        sources: [],
+        model: null,
+        cached: false,
+        safety: { ...safety, validated: true },
+        timings,
+      };
     }
 
-    // 4. Grounded generation.
+    // 5. Grounded generation, then response validation with one stricter retry (AC-SAF-02/06).
     const t2 = Date.now();
-    let completion;
-    try {
-      completion = await this.ai.chat(buildMessages(question, context, history));
-    } catch (err) {
-      if (err instanceof AiError) throw this.unavailable(user, err);
-      throw err;
+    const messages = buildMessages(question, context, history);
+    const generate = async (extra?: string) => {
+      try {
+        return await this.ai.chat(extra ? [...messages, { role: 'user', content: extra }] : messages);
+      } catch (err) {
+        if (err instanceof AiError) throw this.unavailable(user, err);
+        throw err;
+      }
+    };
+    let completion = await generate();
+    let check = validateAnswer(completion.content, context);
+    if (!check.ok) {
+      this.logger.warn(
+        { problems: check.problems, unsupported: check.unsupported.length },
+        'assistant answer failed validation; retrying with a stricter prompt',
+      );
+      safety.retried = true;
+      completion = await generate(strictRetryInstruction(check));
+      check = validateAnswer(completion.content, context);
+      if (!check.ok) {
+        safety.fallback = true;
+        this.logger.warn(
+          { problems: check.problems, unsupported: check.unsupported.length },
+          'assistant answer failed validation twice; returning the safe fallback',
+        );
+      }
     }
+    safety.validated = check.ok;
     timings.generationMs = Date.now() - t2;
     timings.totalMs = Date.now() - started;
 
-    const cited = new Set(citedIndexes(completion.content, context.length));
+    const cited = new Set(safety.fallback ? [] : check.cited);
     const sources: AnswerSource[] = context.map((c, i) => ({
       ref: i + 1,
       documentId: c.documentId,
@@ -261,26 +395,34 @@ export class Assistant {
       section: c.section,
       pageStart: c.pageStart,
       pageEnd: c.pageEnd,
-      score: Math.round(c.score * 1000) / 1000,
+      score: Math.round((c.vectorScore ?? c.keywordScore ?? 0) * 1000) / 1000,
+      retrieval: c.retrieval,
       excerpt: excerpt(c.content),
       cited: cited.has(i + 1),
     }));
     const result: AskResult = {
-      answer: completion.content,
+      answer: safety.fallback ? UNVERIFIED_ANSWER : check.answer,
       grounded: cited.size > 0,
       sources,
       model: completion.model,
       cached: false,
+      safety,
       timings,
     };
-    this.answers.set(cacheKey, result);
+    if (!safety.fallback) this.answers.set(cacheKey, result);
     this.logger.info(
       {
         role: user.role,
         questionChars: question.length,
         retrieved: context.length,
+        retrieval: {
+          vector: context.filter((c) => c.retrieval === 'vector').length,
+          keyword: context.filter((c) => c.retrieval === 'keyword').length,
+          hybrid: context.filter((c) => c.retrieval === 'hybrid').length,
+        },
+        patterns: analysis.patterns,
         cited: cited.size,
-        topScore: context[0]!.score,
+        safety,
         finishReason: completion.finishReason,
         usage: completion.usage,
         timings,

@@ -1,0 +1,312 @@
+# Task 5: deploy the WHOLE application with Docker Compose, from the images pushed to Docker Hub (Task 3).
+# Same stack as docker-compose.yml, but nothing is built here: every app image is pulled from hub.docker.com.
+#
+#   docker compose -f docker-compose.hub.yml pull               # download all images from Docker Hub
+#   docker compose -f docker-compose.hub.yml up -d --wait       # start all 10 containers in the right order
+#   docker compose -f docker-compose.hub.yml ps                 # status (all should be "healthy")
+#   docker compose -f docker-compose.hub.yml logs -f claims     # follow one service's logs
+#   docker compose -f docker-compose.hub.yml down               # stop and remove containers + network (keeps data)
+#   docker compose -f docker-compose.hub.yml down -v            # ...and delete the data volumes too
+#
+# Settings and secrets come from .env (node scripts/gen-dev-env.mjs). Override the image owner/tag with
+# HUB_USER / HUB_TAG, e.g. HUB_TAG=1.0.1. Open http://localhost:3000 and http://localhost:15672 (RabbitMQ UI).
+name: insurance-hub # separate project: does not touch the dev stack ("insurance") or its data
+
+# ---- Shared building blocks ---------------------------------------------------------
+x-app: &app # hardening shared by every application container
+  restart: unless-stopped
+  init: true
+  read_only: true
+  tmpfs: ['/tmp:size=64m']
+  security_opt: ['no-new-privileges:true']
+  cap_drop: [ALL]
+  deploy:
+    resources:
+      limits: { cpus: '0.50', memory: 384M }
+
+x-service-env: &service-env # environment every service gets (plus its own DATABASE_URL)
+  NODE_ENV: ${NODE_ENV:-development}
+  HOST: 0.0.0.0
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  EVENT_BUS_URL: amqp://insurance:${RABBITMQ_PASSWORD:?run node scripts/gen-dev-env.mjs}@rabbitmq:5672
+  OIDC_ISSUER: ${OIDC_ISSUER:-http://localhost:3000}
+  OIDC_AUDIENCE: ${OIDC_AUDIENCE:-insurance-api}
+  OIDC_JWKS_URL: http://identity-access:4001/.well-known/jwks.json
+  DATA_ENCRYPTION_KEYS: ${DATA_ENCRYPTION_KEYS:?run node scripts/gen-dev-env.mjs}
+  DATA_ENCRYPTION_ACTIVE_KEY: ${DATA_ENCRYPTION_ACTIVE_KEY:?run node scripts/gen-dev-env.mjs}
+  RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-600}
+  OUTBOX_POLL_MS: ${OUTBOX_POLL_MS:-500}
+  SEED_ON_START: ${SEED_ON_START:-true}
+
+x-service-deps: &service-deps
+  postgres: { condition: service_healthy }
+  rabbitmq: { condition: service_healthy }
+
+services:
+  # ---- Infrastructure -----------------------------------------------------------------
+  postgres: # one server; init.sh creates six databases, each owned by its own login role
+    # pgvector image = stock Postgres 17 + the vector extension (used only by the notification database).
+    image: pgvector/pgvector:0.8.1-pg17
+    restart: unless-stopped
+    security_opt: ['no-new-privileges:true']
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run node scripts/gen-dev-env.mjs}
+      IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:?}
+      CUSTOMER_DB_PASSWORD: ${CUSTOMER_DB_PASSWORD:?}
+      QUOTE_POLICY_DB_PASSWORD: ${QUOTE_POLICY_DB_PASSWORD:?}
+      CLAIMS_DB_PASSWORD: ${CLAIMS_DB_PASSWORD:?}
+      PAYMENTS_DB_PASSWORD: ${PAYMENTS_DB_PASSWORD:?}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infrastructure/postgres/init.sh:/docker-entrypoint-initdb.d/10-init.sh:ro
+    # No host port: services reach Postgres on the compose network (use 'docker compose exec postgres psql' to inspect).
+    healthcheck:
+      # TCP check: the temporary server used while init.sh runs listens on the socket only.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U postgres -d postgres']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  rabbitmq: # services declare their own queues, retry queues and <service>.dlq on start
+    image: rabbitmq:4.1-management-alpine
+    restart: unless-stopped
+    security_opt: ['no-new-privileges:true']
+    hostname: rabbitmq # stable node name so the data volume survives restarts
+    environment:
+      RABBITMQ_DEFAULT_USER: insurance
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?run node scripts/gen-dev-env.mjs}
+    volumes: ['rabbitdata:/var/lib/rabbitmq']
+    ports: ['127.0.0.1:5672:5672', '127.0.0.1:15672:15672']
+    healthcheck:
+      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'check_port_connectivity']
+      interval: 10s
+      timeout: 10s
+      retries: 12
+
+  # ---- The six services ----------------------------------------------------------------
+  # identity-access starts LAST: it publishes the seed IdentityChanged events, so every consumer
+  # queue must already exist (queues are declared when a service boots).
+  identity-access:
+    <<: *app
+    image: ${HUB_USER:-yashrajadomo}/insurance-identity-access:${HUB_TAG:-1.0.0}
+    pull_policy: missing
+    environment:
+      <<: *service-env
+      SERVICE_NAME: identity-access
+      PORT: 4001
+      DATABASE_URL: postgres://identity:${IDENTITY_DB_PASSWORD:?}@postgres:5432/identity
+      OIDC_JWKS_URL: http://127.0.0.1:4001/.well-known/jwks.json
+      OIDC_SIGNING_KEYS: ${OIDC_SIGNING_KEYS:?run node scripts/gen-dev-env.mjs}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-insurance-bff}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?run node scripts/gen-dev-env.mjs}
+      OIDC_REDIRECT_URIS: ${PUBLIC_BASE_URL:-http://localhost:3000}/auth/callback
+      SEED_PASSWORD: ${SEED_PASSWORD:?run node scripts/gen-dev-env.mjs}
+    ports: ['127.0.0.1:4001:4001']
+    healthcheck:
+      {
+        test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:4001/health/ready'],
+        interval: 10s,
+        timeout: 3s,
+        retries: 12,
+        start_period: 20s,
+      }
+    depends_on:
+      <<: *service-deps
+      customer-product: { condition: service_healthy }
+      quote-policy: { condition: service_healthy }
+      claims: { condition: service_healthy }
+      payments-billing: { condition: service_healthy }
+      notification-document: { condition: service_healthy }
+
+  # customer-product publishes the seed ProductUpdated events, so it starts after their consumers
+  # (quote-policy, claims) have declared their queues; RabbitMQ drops messages no queue is bound to.
+  customer-product:
+    <<: *app
+    image: ${HUB_USER:-yashrajadomo}/insurance-customer-product:${HUB_TAG:-1.0.0}
+    pull_policy: missing
+    environment:
+      <<: *service-env
+      SERVICE_NAME: customer-product
+      PORT: 4002
+      DATABASE_URL: postgres://customer:${CUSTOMER_DB_PASSWORD:?}@postgres:5432/customer
+    ports: ['127.0.0.1:4002:4002']
+    healthcheck:
+      {
+        test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:4002/health/ready'],
+        interval: 10s,
+        timeout: 3s,
+        retries: 12,
+        start_period: 20s,
+      }
+    depends_on:
+      <<: *service-deps
+      quote-policy: { condition: service_healthy }
+      claims: { condition: service_healthy }
+
+  quote-policy:
+    <<: *app
+    image: ${HUB_USER:-yashrajadomo}/insurance-quote-policy:${HUB_TAG:-1.0.0}
+    pull_policy: missing
+    environment:
+      <<: *service-env
+      SERVICE_NAME: quote-policy
+      PORT: 4003
+      DATABASE_URL: postgres://quote_policy:${QUOTE_POLICY_DB_PASSWORD:?}@postgres:5432/quote_policy
+      JOBS_ENABLED: 'true'
+    ports: ['127.0.0.1:4003:4003']
+    healthcheck:
+      {
+        test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:4003/health/ready'],
+        interval: 10s,
+        timeout: 3s,
+        retries: 12,
+        start_period: 20s,
+      }
+    depends_on: *service-deps
+
+  claims:
+    <<: *app
+    image: ${HUB_USER:-yashrajadomo}/insurance-claims:${HUB_TAG:-1.0.0}
+    pull_policy: missing
+    environment:
+      <<: *service-env
+      SERVICE_NAME: claims
+      PORT: 4004
+      DATABASE_URL: postgres://claims:${CLAIMS_DB_PASSWORD:?}@postgres:5432/claims
+      # AI claim assessment (AC-CLM-12); without these the assessor stores rules-only results.
+      ASSESSOR_ENABLED: 'true'
+      AZURE_AI_FOUNDRY_ENDPOINT: ${AZURE_AI_FOUNDRY_ENDPOINT:-}
+      AZURE_AI_FOUNDRY_API_KEY: ${AZURE_AI_FOUNDRY_API_KEY:-}
+      AZURE_AI_FOUNDRY_MODEL_ID: ${AZURE_AI_FOUNDRY_MODEL_ID:-}
+      LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT:-}
+    ports: ['127.0.0.1:4004:4004']
+    healthcheck:
+      {
+        test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:4004/health/ready'],
+        interval: 10s,
+        timeout: 3s,
+        retries: 12,
+        start_period: 20s,
+      }
+    depends_on: *service-deps
+
+  payments-billing:
+    <<: *app
+    image: ${HUB_USER:-yashrajadomo}/insurance-payments-billing:${HUB_TAG:-1.0.0}
+    pull_policy: missing
+    environment:
+      <<: *service-env
+      SERVICE_NAME: payments-billing
+      PORT: 4005
+      DATABASE_URL: postgres://payments:${PAYMENTS_DB_PASSWORD:?}@postgres:5432/payments
+      PAYMENT_PROVIDER: mock
+    ports: ['127.0.0.1:4005:4005']
+    healthcheck:
+      {
+        test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:4005/health/ready'],
+        interval: 10s,
+        timeout: 3s,
+        retries: 12,
+        start_period: 20s,
+      }
+    depends_on: *service-deps
+
+  notification-document:
+    <<: *app
+    image: ${HUB_USER:-yashrajadomo}/insurance-notification-document:${HUB_TAG:-1.0.0}
+    pull_policy: missing
+    environment:
+      <<: *service-env
+      SERVICE_NAME: notification-document
+      PORT: 4006
+      DATABASE_URL: postgres://notification:${NOTIFICATION_DB_PASSWORD:?}@postgres:5432/notification
+      EMAIL_PROVIDER: mock
+      STORAGE_DIR: /data/documents
+      DISPATCHER_ENABLED: 'true'
+      # Knowledge base / AI assistant. Unset Azure values leave the feature visibly "not configured".
+      KB_INDEXER_ENABLED: 'true'
+      CLAIM_DOC_ANALYZER_ENABLED: 'true'
+      AZURE_STORAGE_CONNECTION_STRING: ${AZURE_STORAGE_CONNECTION_STRING:-}
+      AZURE_STORAGE_ACCOUNT_URL: ${AZURE_STORAGE_ACCOUNT_URL:-}
+      AZURE_STORAGE_CONTAINER: ${AZURE_STORAGE_CONTAINER:-insurance-documents}
+      AZURE_AI_FOUNDRY_ENDPOINT: ${AZURE_AI_FOUNDRY_ENDPOINT:-}
+      AZURE_AI_FOUNDRY_API_KEY: ${AZURE_AI_FOUNDRY_API_KEY:-}
+      AZURE_AI_FOUNDRY_MODEL_ID: ${AZURE_AI_FOUNDRY_MODEL_ID:-}
+      AZURE_AI_FOUNDRY_EMBEDDING_DEPLOYMENT: ${AZURE_AI_FOUNDRY_EMBEDDING_DEPLOYMENT:-}
+      LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT:-}
+    volumes: ['documents:/data'] # the only writable path; the image prepares /data for the node user
+    ports: ['127.0.0.1:4006:4006']
+    healthcheck:
+      {
+        test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:4006/health/ready'],
+        interval: 10s,
+        timeout: 3s,
+        retries: 12,
+        start_period: 20s,
+      }
+    depends_on: *service-deps
+
+  # ---- Edge ------------------------------------------------------------------------------
+  gateway: # BFF: OIDC client, in-memory sessions, CSRF, routing to the services
+    <<: *app
+    image: ${HUB_USER:-yashrajadomo}/insurance-gateway:${HUB_TAG:-1.0.0}
+    pull_policy: missing
+    environment:
+      SERVICE_NAME: gateway
+      NODE_ENV: ${NODE_ENV:-development}
+      HOST: 0.0.0.0
+      PORT: 8080
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:3000}
+      OIDC_ISSUER: ${OIDC_ISSUER:-http://localhost:3000}
+      OIDC_INTERNAL_URL: http://identity-access:4001
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-insurance-bff}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?run node scripts/gen-dev-env.mjs}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-insurance-api}
+      IDENTITY_URL: http://identity-access:4001
+      CUSTOMER_URL: http://customer-product:4002
+      QUOTE_URL: http://quote-policy:4003
+      CLAIMS_URL: http://claims:4004
+      PAYMENTS_URL: http://payments-billing:4005
+      NOTIFICATION_URL: http://notification-document:4006
+      TRUST_PROXY: '1' # behind the frontend nginx: rate limits use the real client IP
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-600}
+    ports: ['127.0.0.1:8080:8080']
+    healthcheck:
+      {
+        test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:8080/health/live'],
+        interval: 10s,
+        timeout: 3s,
+        retries: 12,
+        start_period: 10s,
+      }
+    depends_on:
+      identity-access: { condition: service_healthy }
+
+  frontend: # nginx: serves the SPA and proxies /api, /auth, /oauth, /.well-known to the gateway (one origin)
+    <<: *app
+    image: ${HUB_USER:-yashrajadomo}/insurance-frontend:${HUB_TAG:-1.0.0}
+    pull_policy: missing
+    tmpfs: ['/tmp:size=32m']
+    deploy:
+      resources:
+        limits: { cpus: '0.25', memory: 128M }
+    ports: ['3000:3000']
+    healthcheck:
+      {
+        test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3000/healthz'],
+        interval: 10s,
+        timeout: 3s,
+        retries: 6,
+      }
+    depends_on:
+      gateway: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  rabbitdata:
+  documents:

@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 /**
  * Field-level encryption for sensitive data at rest (AES-256-GCM, versioned keys).
@@ -48,6 +48,29 @@ export class FieldCipher {
     const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64'));
     decipher.setAuthTag(Buffer.from(tag, 'base64'));
     return Buffer.concat([decipher.update(Buffer.from(data, 'base64')), decipher.final()]).toString('utf8');
+  }
+
+  /**
+   * Keyed, one-way fingerprint of a value: `fp:<keyId>:<hmac b64url>`. Lets another service holding the same key
+   * ring check whether a value matches (e.g. a date of birth for KYC) without the value itself being sent or stored.
+   */
+  fingerprint(plain: string): string {
+    return `fp:${this.activeKeyId}:${this.mac(this.activeKeyId, plain)}`;
+  }
+
+  /** true/false when the fingerprint's key is in the ring; null when it cannot be checked. */
+  fingerprintMatches(fingerprint: string, plain: string): boolean | null {
+    const [prefix, keyId, mac] = fingerprint.split(':');
+    if (prefix !== 'fp' || !keyId || !mac || !this.keys.has(keyId)) return null;
+    const a = Buffer.from(mac);
+    const b = Buffer.from(this.mac(keyId, plain));
+    return a.length === b.length && timingSafeEqual(a, b);
+  }
+
+  private mac(keyId: string, plain: string): string {
+    // A separate key derived for fingerprints, so the encryption key itself is never used as an HMAC key.
+    const key = createHmac('sha256', this.keys.get(keyId)!).update('field-fingerprint-v1').digest();
+    return createHmac('sha256', key).update(plain.trim()).digest('base64url');
   }
 
   encryptNullable(v: string | null | undefined): string | null {

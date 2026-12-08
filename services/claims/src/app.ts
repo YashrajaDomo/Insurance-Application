@@ -5,6 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import {
   FoundryClient,
   bootRuntime,
+  cipherFromConfig,
   createHttpService,
   type AiClient,
   type InMemoryBroker,
@@ -79,12 +80,15 @@ export async function buildService(
   const aiProblem = ai.chatProblem();
   if (aiProblem)
     logger.warn({ problem: aiProblem }, 'AI claim assessment not configured; rules-only results');
-  registerIntakeRoutes(app, db, { ai, logger: logger.child({ component: 'intake' }) });
+  // Decrypts the registered date of birth for KYC (AC-SAF-05); same key ring as customer-product.
+  const cipher = cipherFromConfig(config);
+  registerIntakeRoutes(app, db, { ai, logger: logger.child({ component: 'intake' }), cipher });
   registerAssessmentRoutes(app, db);
 
   const assessor = new ClaimAssessor(db, ai, logger.child({ component: 'assessor' }), {
     maxAttempts: config.ASSESSOR_MAX_ATTEMPTS,
     docWaitMs: config.ASSESSOR_DOC_WAIT_MS,
+    cipher,
   });
   if (config.ASSESSOR_ENABLED) {
     assessor.start(config.ASSESSOR_INTERVAL_MS);

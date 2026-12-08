@@ -999,6 +999,25 @@ components:
         grounded: { type: boolean }
         model: { type: [string, 'null'] }
         cached: { type: boolean }
+        safety:
+          description: >-
+            AC-SAF-01/04/06. blocked = the question was refused by prompt validation before reaching the model
+            (reason says why); validated = the answer passed response validation (citations exist and refer to
+            retrieved excerpts, figures appear in them, nothing sensitive); retried = a stricter second attempt was
+            needed; fallback = validation failed twice and a safe answer was returned instead.
+          type: object
+          additionalProperties: false
+          required: [blocked, validated, retried, fallback]
+          properties:
+            blocked: { type: boolean }
+            reason:
+              {
+                type: string,
+                enum: [empty, too_long, instruction_override, system_prompt, secrets, other_customer],
+              }
+            validated: { type: boolean }
+            retried: { type: boolean }
+            fallback: { type: boolean }
         timings:
           type: object
           additionalProperties: false
@@ -1024,5 +1043,9 @@ components:
               pageStart: { type: [integer, 'null'] }
               pageEnd: { type: [integer, 'null'] }
               score: { type: number }
+              retrieval:
+                description: Which search found the excerpt (AC-SAF-01 hybrid retrieval).
+                type: string
+                enum: [vector, keyword, hybrid]
               excerpt: { type: string }
               cited: { type: boolean }

@@ -9,6 +9,7 @@ import {
   enqueueEvent,
   makeEvent,
   messageText,
+  scanUntrustedText,
   type AiClient,
   type Db,
   type Logger,
@@ -129,14 +130,14 @@ export class ClaimDocAnalyzer {
     }
 
     let messages;
+    let flaggedText = false;
     if (job.contentType === 'application/pdf') {
       try {
         const extracted = await extractText(data, 'application/pdf');
-        messages = buildDocMessages({
-          fileName: job.fileName,
-          contentType: job.contentType,
-          text: extracted.pages.map((p) => `[page ${p.page}]\n${p.text}`).join('\n'),
-        });
+        const text = extracted.pages.map((p) => `[page ${p.page}]\n${p.text}`).join('\n');
+        // Instructions hidden in the document are data (AC-SAF-04): flagged for the assessor, never obeyed.
+        flaggedText = scanUntrustedText(text).length > 0;
+        messages = buildDocMessages({ fileName: job.fileName, contentType: job.contentType, text });
       } catch (err) {
         if (err instanceof ExtractionError) {
           return {
@@ -162,7 +163,18 @@ export class ClaimDocAnalyzer {
     for (let attempt = 0; attempt < 2; attempt++) {
       const res = await this.ai.chat(messages, { json: true });
       const parsed = parseDocAnalysis(res.content);
-      if (parsed) return { ...parsed, model: res.model };
+      if (parsed) {
+        if (!(flaggedText || parsed.embeddedInstructions)) return { ...parsed, model: res.model };
+        return {
+          ...parsed,
+          embeddedInstructions: true,
+          issues: [
+            ...parsed.issues.slice(0, 4),
+            'Contains text addressed to automated reviewers; it was ignored and needs a human check.',
+          ],
+          model: res.model,
+        };
+      }
       this.logger.warn(
         { documentId: job.documentId, chars: res.content.length, prompt: messageText(messages[1]!).length },
         'claim document analysis was not valid JSON',
@@ -232,6 +244,7 @@ export class ClaimDocAnalyzer {
               issues: result.issues,
               ...(result.confidence === undefined ? {} : { confidence: result.confidence }),
               ...(result.model ? { model: result.model.slice(0, 100) } : {}),
+              ...(result.embeddedInstructions ? { embeddedInstructions: true } : {}),
             },
           },
           {

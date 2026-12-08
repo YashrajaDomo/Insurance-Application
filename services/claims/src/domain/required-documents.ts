@@ -50,7 +50,24 @@ const isTheft = (coverage: { code: string; name?: string | undefined }) =>
   /theft|steal|stolen/i.test(`${coverage.code} ${coverage.name ?? ''}`);
 
 /** The document checklist for a claim on this line and coverage. */
+/** Photo ID for the identity (KYC) check (AC-SAF-05); optional where the product does not already require it. */
+export const IDENTITY_REQUIREMENT: DocRequirement = {
+  key: 'id',
+  label: 'Your photo ID (passport, driving licence or national ID card)',
+  anyOf: ['id_document'],
+  required: false,
+  hint: 'Used to verify your identity against your profile',
+};
+
 export function requiredDocuments(
+  line: ProductLine | null,
+  coverage: { code: string; name?: string | undefined },
+): DocRequirement[] {
+  const reqs = productRequirements(line, coverage);
+  return reqs.some((r) => r.anyOf.includes('id_document')) ? reqs : [...reqs, IDENTITY_REQUIREMENT];
+}
+
+function productRequirements(
   line: ProductLine | null,
   coverage: { code: string; name?: string | undefined },
 ): DocRequirement[] {

@@ -34,6 +34,7 @@ interface CustomerUpdatedPayload {
   clientId: string;
   fullName: string;
   profileComplete: boolean;
+  dateOfBirthFingerprint?: string | null;
 }
 
 interface ClaimDocumentAnalyzedPayload {
@@ -45,6 +46,7 @@ interface ClaimDocumentAnalyzedPayload {
   issues: string[];
   confidence?: number;
   model?: string;
+  embeddedInstructions?: boolean;
 }
 
 interface PolicyEndedPayload {
@@ -116,15 +118,23 @@ async function onPolicyActivated(tx: Tx, event: EventEnvelope) {
   );
 }
 
-/** Client names for the document name check of the AI assessment (AC-CLM-12). */
+/**
+ * Client name for the document name check (AC-CLM-12) and the registered date of birth for KYC (AC-SAF-05),
+ * as a keyed fingerprint only. An event without the fingerprint keeps the stored one; null clears it.
+ */
 async function onCustomerUpdated(tx: Tx, event: EventEnvelope) {
   const p = event.payload as unknown as CustomerUpdatedPayload;
+  const hasDob = Object.prototype.hasOwnProperty.call(p, 'dateOfBirthFingerprint');
+  const dobFp = hasDob ? (p.dateOfBirthFingerprint ?? null) : null;
   await tx.query(
-    `INSERT INTO customer_projection (client_id, full_name, profile_complete, source_version) VALUES ($1, $2, $3, $4)
+    `INSERT INTO customer_projection (client_id, full_name, profile_complete, source_version, date_of_birth_fp)
+     VALUES ($1, $2, $3, $4, $6)
      ON CONFLICT (client_id) DO UPDATE SET full_name = EXCLUDED.full_name, profile_complete = EXCLUDED.profile_complete,
-       source_version = EXCLUDED.source_version, updated_at = now()
+       source_version = EXCLUDED.source_version,
+       date_of_birth_fp = CASE WHEN $5::boolean THEN EXCLUDED.date_of_birth_fp ELSE customer_projection.date_of_birth_fp END,
+       updated_at = now()
      WHERE customer_projection.source_version < EXCLUDED.source_version`,
-    [p.clientId, p.fullName, p.profileComplete, event.aggregateVersion],
+    [p.clientId, p.fullName, p.profileComplete, event.aggregateVersion, hasDob, dobFp],
   );
 }
 
@@ -132,11 +142,11 @@ async function onCustomerUpdated(tx: Tx, event: EventEnvelope) {
 async function onClaimDocumentAnalyzed(tx: Tx, event: EventEnvelope) {
   const p = event.payload as unknown as ClaimDocumentAnalyzedPayload;
   await tx.query(
-    `INSERT INTO document_analysis (document_id, owner_client_id, status, document_type, facts, issues, confidence, model, analyzed_at)
-     VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8, $9)
+    `INSERT INTO document_analysis (document_id, owner_client_id, status, document_type, facts, issues, confidence, model, analyzed_at, embedded_instructions)
+     VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8, $9, $10)
      ON CONFLICT (document_id) DO UPDATE SET status = EXCLUDED.status, document_type = EXCLUDED.document_type,
        facts = EXCLUDED.facts, issues = EXCLUDED.issues, confidence = EXCLUDED.confidence, model = EXCLUDED.model,
-       analyzed_at = EXCLUDED.analyzed_at
+       analyzed_at = EXCLUDED.analyzed_at, embedded_instructions = EXCLUDED.embedded_instructions
      WHERE document_analysis.analyzed_at <= EXCLUDED.analyzed_at`,
     [
       p.documentId,
@@ -148,6 +158,7 @@ async function onClaimDocumentAnalyzed(tx: Tx, event: EventEnvelope) {
       p.confidence ?? null,
       p.model ?? null,
       event.occurredAt,
+      p.embeddedInstructions === true,
     ],
   );
 }

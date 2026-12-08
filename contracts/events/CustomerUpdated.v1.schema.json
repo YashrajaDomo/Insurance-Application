@@ -20,6 +20,12 @@
     "profileComplete": {
       "type": "boolean"
     },
+    "dateOfBirthFingerprint": {
+      "description": "Keyed one-way fingerprint (fp:<keyId>:<HMAC-SHA256>) of the registered date of birth, so claims can check identity documents (KYC, AC-SAF-05) without the date itself leaving customer-product (AC-CUS-03). Absent = not part of this change; null = not on the profile.",
+      "type": ["string", "null"],
+      "pattern": "^fp:[A-Za-z0-9_-]+:[A-Za-z0-9_-]+$",
+      "maxLength": 200
+    },
     "change": {
       "enum": ["created", "updated"]
     }

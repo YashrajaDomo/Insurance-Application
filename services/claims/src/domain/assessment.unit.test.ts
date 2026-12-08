@@ -14,7 +14,7 @@ import {
   type AssessedDoc,
   type AssessmentInput,
 } from './assessment-rules.js';
-import { intakeSteps, nextStep, submissionBlockers, type IntakeState } from './intake.js';
+import { identityProgress, intakeSteps, nextStep, submissionBlockers, type IntakeState } from './intake.js';
 import { documentChecklist, productLineOf, requiredDocuments } from './required-documents.js';
 
 const doc = (o: Partial<AssessedDoc> & Pick<AssessedDoc, 'documentType'>): AssessedDoc => ({
@@ -45,7 +45,11 @@ const base = (o: Partial<AssessmentInput> = {}): AssessmentInput => ({
     productLine: 'health',
     productName: 'HealthGuard Plus',
   },
-  customer: { fullName: 'Carol C. Client', profileComplete: true },
+  customer: {
+    fullName: 'Carol C. Client',
+    profileComplete: true,
+    dateOfBirthOnFile: { matches: (d: string) => d === '1990-04-12' },
+  },
   documents: [
     doc({
       documentType: 'hospital_bill',
@@ -59,6 +63,10 @@ const base = (o: Partial<AssessmentInput> = {}): AssessmentInput => ({
     doc({
       documentType: 'discharge_summary',
       facts: { personName: 'CAROL CLIENT', documentDate: '2026-11-11' },
+    }),
+    doc({
+      documentType: 'id_document',
+      facts: { personName: 'Carol Client', dateOfBirth: '1990-04-12', expiryDate: '2031-02-01' },
     }),
   ],
   priorClaims: [],
@@ -86,7 +94,11 @@ describe('required documents (AC-CLM-10)', () => {
       'photos',
       'registration',
     ]);
-    expect(requiredDocuments(null, { code: 'X' })).toHaveLength(1);
+    // Every line also asks for an optional photo ID for the identity check (AC-SAF-05).
+    expect(requiredDocuments(null, { code: 'X' }).map((r) => [r.key, r.required])).toEqual([
+      ['evidence', true],
+      ['id', false],
+    ]);
   });
 
   it('[AC-CLM-10] infers the line from the product name when the event had none', () => {
@@ -272,7 +284,37 @@ describe('intake steps (AC-CLM-09)', () => {
     policyReviewedAt: null,
     priorClaimsAnswer: null,
     documentCount: 0,
+    identity: 'done',
   };
+  it('[AC-SAF-05] identity verification is the first step and blocks submission until an ID has been read', () => {
+    const steps = intakeSteps({ ...state, identity: 'missing' }, []);
+    expect(steps[0]).toEqual({ step: 'identity', done: false });
+    expect(nextStep(steps)).toBe('identity');
+    expect(submissionBlockers(steps)[0]).toEqual({
+      path: 'identity',
+      message: 'Please verify your identity with a photo ID.',
+    });
+    const idDoc = (
+      purpose: 'identity' | 'evidence',
+      status: AssessedDoc['status'],
+      documentType = 'id_document',
+    ) => ({
+      purpose,
+      status,
+      documentType,
+    });
+    expect(identityProgress([])).toBe('missing');
+    expect(identityProgress([idDoc('identity', null, 'unknown')])).toBe('reading');
+    expect(identityProgress([idDoc('identity', 'unreadable', 'unknown')])).toBe('retry');
+    expect(identityProgress([idDoc('identity', 'analyzed', 'hospital_bill')])).toBe('retry'); // not an ID
+    expect(identityProgress([idDoc('identity', 'analyzed')])).toBe('done');
+    expect(identityProgress([idDoc('evidence', 'analyzed')])).toBe('done'); // an ID sent as evidence also counts
+    // AI reader unavailable: the ID is accepted and an admin checks it by hand.
+    expect(identityProgress([idDoc('identity', 'not_analyzed', 'unknown')])).toBe('done');
+    // Supporting evidence alone never completes the identity step.
+    expect(identityProgress([idDoc('evidence', 'not_analyzed', 'unknown')])).toBe('missing');
+  });
+
   it('[AC-CLM-09] reports the next step and blocks submission until every step is done', () => {
     const steps = intakeSteps(state, []);
     expect(nextStep(steps)).toBe('policy_review');

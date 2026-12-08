@@ -8,6 +8,7 @@ import {
   recordAudit,
   requirePrincipal,
   type Db,
+  type FieldCipher,
   type Queryable,
 } from '@insurance/service-kit';
 import {
@@ -16,7 +17,9 @@ import {
   type AssessmentInput,
   type PriorClaim,
 } from './domain/assessment-rules.js';
-import { intakeSteps, nextStep, type IntakeState } from './domain/intake.js';
+import { identityProgress, intakeSteps, nextStep, type IntakeState } from './domain/intake.js';
+import { KYC_NOTE, verifyKyc } from './domain/kyc.js';
+import { utcToday } from './domain/claim-state.js';
 import type { DocType } from './domain/required-documents.js';
 import { findPolicy, type PolicyView } from './policies.js';
 
@@ -105,6 +108,8 @@ interface DocRow {
   document_type: string | null;
   facts: Record<string, unknown> | string | null;
   issues: string[] | string | null;
+  embedded_instructions?: boolean | null;
+  purpose?: 'identity' | 'evidence' | null;
 }
 
 const parseJson = <T>(v: T | string | null, fallback: T): T =>
@@ -119,26 +124,30 @@ function toAssessedDoc(r: DocRow): AssessedDoc & { contentType: string | null } 
     documentType: (r.document_type ?? 'unknown') as DocType,
     facts: parseJson(r.facts, {}) as AssessedDoc['facts'],
     issues: parseJson(r.issues, [] as string[]),
+    ...(r.embedded_instructions ? { embeddedInstructions: true } : {}),
   };
 }
 
-/** Documents attached to an intake, with the AI reader's result (null status = still being read). */
+/**
+ * Documents attached to an intake, with the AI reader's result (null status = still being read) and why they were
+ * uploaded (the identity check or supporting evidence).
+ */
 export async function intakeDocuments(db: Queryable, intakeId: string) {
   const rows = await db.query<DocRow>(
-    `SELECT i.document_id, p.file_name, p.content_type, a.status, a.document_type, a.facts, a.issues
+    `SELECT i.document_id, i.purpose, p.file_name, p.content_type, a.status, a.document_type, a.facts, a.issues, a.embedded_instructions
      FROM claim_intake_documents i
      LEFT JOIN document_projection p ON p.document_id = i.document_id
      LEFT JOIN document_analysis a ON a.document_id = i.document_id
      WHERE i.intake_id = $1 ORDER BY i.added_at, i.document_id`,
     [intakeId],
   );
-  return rows.map(toAssessedDoc);
+  return rows.map((r) => ({ ...toAssessedDoc(r), purpose: r.purpose ?? ('evidence' as const) }));
 }
 
 /** Evidence of a submitted claim, with the AI reader's result. */
 export async function claimDocuments(db: Queryable, claimId: string) {
   const rows = await db.query<DocRow>(
-    `SELECT e.document_id, e.file_name, e.content_type, a.status, a.document_type, a.facts, a.issues
+    `SELECT e.document_id, e.file_name, e.content_type, a.status, a.document_type, a.facts, a.issues, a.embedded_instructions
      FROM claim_evidence e LEFT JOIN document_analysis a ON a.document_id = e.document_id
      WHERE e.claim_id = $1 ORDER BY e.added_at, e.document_id`,
     [claimId],
@@ -175,13 +184,21 @@ export async function priorClaimsOf(
   }));
 }
 
-export async function customerOf(db: Queryable, clientId: string) {
-  const c = await first<{ full_name: string; profile_complete: boolean }>(
+/**
+ * The client's name and profile state; with a cipher also a matcher for the registered date of birth (KYC only).
+ * Only a keyed fingerprint of the date is stored here, so the matcher can compare but never reveal it.
+ */
+export async function customerOf(db: Queryable, clientId: string, cipher?: FieldCipher) {
+  const c = await first<{ full_name: string; profile_complete: boolean; date_of_birth_fp: string | null }>(
     db,
-    'SELECT full_name, profile_complete FROM customer_projection WHERE client_id = $1',
+    'SELECT full_name, profile_complete, date_of_birth_fp FROM customer_projection WHERE client_id = $1',
     [clientId],
   );
-  return c ? { fullName: c.full_name, profileComplete: c.profile_complete } : {};
+  if (!c) return {};
+  const fp = c.date_of_birth_fp;
+  const dateOfBirthOnFile =
+    cipher && fp ? { matches: (dob: string) => cipher.fingerprintMatches(fp, dob) } : null;
+  return { fullName: c.full_name, profileComplete: c.profile_complete, dateOfBirthOnFile };
 }
 
 /** Assessment input for an intake draft (readiness check); undefined until policy and incident are known. */
@@ -190,6 +207,7 @@ export async function intakeAssessmentInput(
   r: IntakeRow,
   policy: PolicyView | undefined,
   today: string,
+  cipher?: FieldCipher,
 ): Promise<AssessmentInput | undefined> {
   if (!policy || !r.coverage_code) return undefined;
   const coverage = policy.coverages.find((c) => c.code === r.coverage_code);
@@ -213,7 +231,7 @@ export async function intakeAssessmentInput(
       productLine: policy.productLine,
       productName: policy.productName,
     },
-    customer: await customerOf(db, r.client_id),
+    customer: await customerOf(db, r.client_id, cipher),
     documents: await intakeDocuments(db, r.id),
     priorClaims: await priorClaimsOf(db, r.client_id),
     intake: {
@@ -227,8 +245,40 @@ export async function intakeAssessmentInput(
   };
 }
 
-/** The client-facing intake: draft fields, checklist, steps and neutral document findings. */
-export async function intakeDto(db: Queryable, r: IntakeRow) {
+/**
+ * The client-facing identity block (AC-SAF-05): how far the identity step is, and once the ID is read, the KYC
+ * result. The checks say only whether things match, never the values compared.
+ */
+async function identityOf(
+  db: Queryable,
+  r: IntakeRow,
+  docs: Awaited<ReturnType<typeof intakeDocuments>>,
+  cipher?: FieldCipher,
+) {
+  const progress = identityProgress(docs);
+  if (progress !== 'done') return { progress, kyc: null };
+  const result = verifyKyc({
+    customer: await customerOf(db, r.client_id, cipher),
+    documents: docs,
+    today: utcToday(),
+  });
+  return {
+    progress,
+    kyc: {
+      status: result.status,
+      checks: result.checks.map(({ key, label, result: outcome, detail }) => ({
+        key,
+        label,
+        result: outcome,
+        detail,
+      })),
+      note: KYC_NOTE,
+    },
+  };
+}
+
+/** The client-facing intake: draft fields, checklist, steps, identity check and neutral document findings. */
+export async function intakeDto(db: Queryable, r: IntakeRow, cipher?: FieldCipher) {
   const policy = r.policy_id ? await findPolicy(db, r.policy_id) : undefined;
   const coverage = policy?.coverages.find((c) => c.code === r.coverage_code);
   const docs = await intakeDocuments(db, r.id);
@@ -250,9 +300,11 @@ export async function intakeDto(db: Queryable, r: IntakeRow) {
     personalInfoConfirmedAt: iso(r.personal_info_confirmed_at),
     policyReviewedAt: iso(r.policy_reviewed_at),
     priorClaimsAnswer: r.prior_claims_answer,
-    documentCount: docs.length,
+    documentCount: docs.filter((d) => d.purpose === 'evidence').length,
+    identity: identityProgress(docs),
   };
   const steps = intakeSteps(state, checklist);
+  const identity = await identityOf(db, r, docs, cipher);
   const claim = r.claim_id
     ? await first<{ claim_number: string }>(db, 'SELECT claim_number FROM claims WHERE id = $1', [r.claim_id])
     : undefined;
@@ -277,8 +329,10 @@ export async function intakeDto(db: Queryable, r: IntakeRow) {
     priorClaimsAnswer: r.prior_claims_answer,
     priorClaimsNote: r.prior_claims_note,
     followUps: followUpsOf(r),
+    identity,
     documents: docs.map((d) => ({
       documentId: d.documentId,
+      purpose: d.purpose,
       fileName: d.fileName,
       contentType: d.contentType,
       readStatus: d.status ?? 'reading',

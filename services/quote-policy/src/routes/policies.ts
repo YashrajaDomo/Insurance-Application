@@ -226,7 +226,7 @@ export function registerPolicyRoutes(app: FastifyInstance, runtime: QpRuntime) {
   app.get('/v1/policies/:id', async (req) => {
     const p = requirePrincipal(req);
     const id = parseId(req);
-    await loadAccessiblePolicy(db, req, id);
+    await loadAccessiblePolicy(db, req, id, 'policy.view');
     return loadPolicyDetail(db, id, p.role === 'admin');
   });
 

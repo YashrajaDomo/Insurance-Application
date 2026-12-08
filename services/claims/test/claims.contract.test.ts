@@ -351,6 +351,16 @@ describe('claims contracts', () => {
       '/v1/claim-intakes/{id}/submit',
       await h.call('POST', `/v1/claim-intakes/${id}/submit`, 'carol', { declaration: true }),
     );
+    const photoId = await h.uploadDocument(USERS.carol.userId, 'claim_evidence', id);
+    await h.analyzeDocument(photoId, USERS.carol.userId, 'id_document', { personName: 'Carol Client' });
+    await check(
+      'post',
+      '/v1/claim-intakes/{id}/documents',
+      await h.call('POST', `/v1/claim-intakes/${id}/documents`, 'carol', {
+        documentId: photoId,
+        purpose: 'identity',
+      }),
+    );
     for (const type of ['repair_estimate', 'photo_of_damage', 'vehicle_registration']) {
       const documentId = await h.uploadDocument(USERS.carol.userId, 'claim_evidence', id);
       await h.analyzeDocument(documentId, USERS.carol.userId, type, { personName: 'Carol Client' });

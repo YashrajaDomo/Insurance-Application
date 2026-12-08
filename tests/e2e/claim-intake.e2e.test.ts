@@ -33,12 +33,41 @@ describe('guided claim intake', () => {
     const created = ok(await carol.post('/api/v1/claim-intakes', { policyId }), 201);
     intakeId = created.id;
     let intake: Json = ok(await carol.patch(`/api/v1/claim-intakes/${intakeId}`, { coverageCode }));
-    expect(intake).toMatchObject({ productLine: 'auto', nextStep: 'personal_info' });
+    // Step 1 is identity (KYC, AC-SAF-05): carol uploads her photo ID before anything else.
+    expect(intake).toMatchObject({
+      productLine: 'auto',
+      nextStep: 'identity',
+      identity: { progress: 'missing' },
+    });
+    const photoId = ok(
+      await carol.upload(
+        '/api/v1/documents',
+        { kind: 'claim_evidence', relatedId: intakeId },
+        { name: 'photo-id.pdf', type: 'application/pdf', data: Buffer.from('%PDF-1.4\n% id\n%%EOF\n') },
+      ),
+      201,
+    );
+    await stack.settle();
+    intake = ok(
+      await carol.post(`/api/v1/claim-intakes/${intakeId}/documents`, {
+        documentId: photoId.id,
+        purpose: 'identity',
+      }),
+      201,
+    );
+    expect(intake).toMatchObject({ nextStep: 'identity', identity: { progress: 'reading', kyc: null } });
+    expect(await stack.workers.analyzeDocuments()).toBe(1);
+    await stack.settle();
+    // No AI reader here: the ID is accepted and the KYC check is left for an admin to do by hand.
+    intake = ok(await carol.get(`/api/v1/claim-intakes/${intakeId}`));
+    expect(intake).toMatchObject({ nextStep: 'personal_info', identity: { progress: 'done' } });
+    expect(intake.identity.kyc.status).toBe('needs_manual_review');
     expect((intake.checklist as Json[]).map((c) => c.key)).toEqual([
       'estimate',
       'photos',
       'registration',
       'police',
+      'id', // optional photo ID for the identity (KYC) check, AC-SAF-05
     ]);
 
     intake = ok(
@@ -66,12 +95,17 @@ describe('guided claim intake', () => {
     }
     // Not read yet: requirements stay "pending", never "missing".
     intake = ok(await carol.get(`/api/v1/claim-intakes/${intakeId}`));
-    expect((intake.documents as Json[]).every((d) => d.readStatus === 'reading')).toBe(true);
+    expect(
+      (intake.documents as Json[])
+        .filter((d) => d.purpose === 'evidence')
+        .every((d) => d.readStatus === 'reading'),
+    ).toBe(true);
 
     expect(await stack.workers.analyzeDocuments()).toBe(3);
     await stack.settle();
     intake = ok(await carol.get(`/api/v1/claim-intakes/${intakeId}`));
     expect((intake.documents as Json[]).map((d) => d.readStatus)).toEqual([
+      'not_analyzed',
       'not_analyzed',
       'not_analyzed',
       'not_analyzed',
@@ -103,7 +137,7 @@ describe('guided claim intake', () => {
 
     const claim = ok(await carol.get(`/api/v1/claims/${claimId}`));
     expect(claim).toMatchObject({ status: 'submitted', policyId, claimedAmountMinor: 90_000 });
-    expect(claim.evidence).toHaveLength(3);
+    expect(claim.evidence).toHaveLength(4); // the photo ID and the three supporting documents
   });
 
   it('[AC-CLM-12][AC-CLM-14] the claim is assessed for the admins, who are notified', async () => {

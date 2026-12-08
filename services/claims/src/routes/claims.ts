@@ -34,6 +34,7 @@ import {
 import { findPolicy } from '../policies.js';
 import { submitClaimTx } from '../submit.js';
 import { assertPolicyAccess, loadAccessibleClaim } from './access.js';
+import { assertSafeClaimText } from '../text-guard.js';
 
 const idParams = z.object({ id: z.uuid() }).strict();
 
@@ -82,6 +83,7 @@ export function registerClaimRoutes(app: FastifyInstance, db: Db): void {
   app.post('/v1/claims', async (req, reply) => {
     const p = requirePrincipal(req);
     const body = parse(submitBody, req.body);
+    assertSafeClaimText([['description', body.description]]);
     const key = idempotencyKey(req, false);
 
     // Ownership first, so a policy of another account is indistinguishable from a missing one (404).
@@ -138,7 +140,7 @@ export function registerClaimRoutes(app: FastifyInstance, db: Db): void {
   // Claim detail with evidence, notes and history.
   app.get('/v1/claims/:id', async (req) => {
     const { id } = parse(idParams, req.params);
-    await loadAccessibleClaim(db, req, id);
+    await loadAccessibleClaim(db, req, id, 'claim.view');
     return claimDetail(db, id);
   });
 
@@ -147,6 +149,7 @@ export function registerClaimRoutes(app: FastifyInstance, db: Db): void {
     const p = requirePrincipal(req);
     const { id } = parse(idParams, req.params);
     const body = parse(updateBody, req.body);
+    assertSafeClaimText([['description', body.description]]);
     const expectedVersion = ifMatchVersion(req.headers['if-match']);
     await loadAccessibleClaim(db, req, id, 'claim.update');
 

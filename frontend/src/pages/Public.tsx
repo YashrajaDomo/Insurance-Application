@@ -24,6 +24,70 @@ const features: [IconName, string, string][] = [
   ['claim', 'Claims you can follow', 'Submit a claim with evidence and track each step until it is paid.'],
 ];
 
+/** What the app actually does to keep people's data and decisions safe (shown under the hero). */
+const trust: [IconName, string][] = [
+  ['lock', 'Personal data encrypted at rest'],
+  ['users', 'AI assists, people decide claims'],
+  ['shield', 'You only ever see your own records'],
+  ['chat', 'Assistant answers cite their sources'],
+];
+
+/** Decorative preview of the signed-in app beside the hero text (hidden from assistive technology). */
+function HeroPreview() {
+  const steps = ['Submitted', 'In review', 'Decision', 'Paid'];
+  return (
+    <div className="hero-visual" aria-hidden="true">
+      <div className="preview-card preview-policy">
+        <div className="preview-head">
+          <span className="preview-icon">
+            <Icon name="shield" size={18} />
+          </span>
+          <div>
+            <strong>Auto cover</strong>
+            <small>Policy · sample</small>
+          </div>
+          <span className="badge badge-success">Active</span>
+        </div>
+        <dl className="preview-facts">
+          <div>
+            <dt>Collision</dt>
+            <dd>Covered</dd>
+          </div>
+          <div>
+            <dt>Theft</dt>
+            <dd>Covered</dd>
+          </div>
+          <div>
+            <dt>Liability</dt>
+            <dd>Covered</dd>
+          </div>
+        </dl>
+        <div className="preview-meter">
+          <span style={{ width: '62%' }} />
+        </div>
+        <small className="preview-foot">Policy year 62% complete</small>
+      </div>
+      <div className="preview-card preview-claim">
+        <strong>Claim progress</strong>
+        <ol>
+          {steps.map((s, i) => (
+            <li key={s} className={i < 2 ? 'done' : i === 2 ? 'current' : ''}>
+              <span className="dot">{i < 2 && <Icon name="check" size={12} />}</span>
+              {s}
+            </li>
+          ))}
+        </ol>
+      </div>
+      <div className="preview-card preview-chip">
+        <span className="preview-icon small">
+          <Icon name="sparkle" size={14} />
+        </span>
+        Answers with sources
+      </div>
+    </div>
+  );
+}
+
 export function Landing() {
   const [params] = useSearchParams();
   const authError = params.get('auth_error');
@@ -31,24 +95,35 @@ export function Landing() {
   return (
     <>
       <section className="hero">
-        <span className="eyebrow">Northstar Insurance</span>
-        <h1>Insurance, without the paperwork</h1>
-        <p>Get quotes, buy a policy, pay your premium and file claims — all from one secure account.</p>
-        {authError && (
-          <div className="alert alert-danger" role="alert">
-            <Icon name="alert" />
-            <div>{authErrors[authError] ?? 'Sign-in failed. Please try again.'}</div>
+        <div className="hero-copy">
+          <span className="eyebrow">Northstar Insurance</span>
+          <h1>Insurance, without the paperwork</h1>
+          <p>Get quotes, buy a policy, pay your premium and file claims — all from one secure account.</p>
+          {authError && (
+            <div className="alert alert-danger" role="alert">
+              <Icon name="alert" />
+              <div>{authErrors[authError] ?? 'Sign-in failed. Please try again.'}</div>
+            </div>
+          )}
+          <div className="actions">
+            <Button kind="primary" onClick={() => browser.go(loginUrl(returnTo))}>
+              Sign in
+            </Button>
+            <Link className="btn btn-secondary" to="/register">
+              Create an account
+            </Link>
           </div>
-        )}
-        <div className="actions">
-          <Button kind="primary" onClick={() => browser.go(loginUrl(returnTo))}>
-            Sign in
-          </Button>
-          <Link className="btn btn-secondary" to="/register">
-            Create an account
-          </Link>
         </div>
+        <HeroPreview />
       </section>
+      <ul className="trust" aria-label="How we protect you">
+        {trust.map(([icon, text]) => (
+          <li key={text}>
+            <Icon name={icon} size={18} />
+            {text}
+          </li>
+        ))}
+      </ul>
       <div className="features">
         {features.map(([icon, title, text]) => (
           <section className="card feature" key={title}>

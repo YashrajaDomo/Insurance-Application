@@ -306,7 +306,7 @@ function SourceItem({ s }: { s: AnswerSource }) {
 }
 
 /** Minimal, safe rendering of the model's text: paragraphs, bullet/numbered lists, **bold**, [n] citations. */
-function RichText({ text }: { text: string }) {
+export function RichText({ text }: { text: string }) {
   const blocks = text.replace(/\r/g, '').split(/\n{2,}/);
   return (
     <div className="rich">

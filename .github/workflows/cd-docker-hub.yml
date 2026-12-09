@@ -64,6 +64,7 @@ jobs:
           - { service: claims, dockerfile: services/claims/Dockerfile }
           - { service: payments-billing, dockerfile: services/payments-billing/Dockerfile }
           - { service: notification-document, dockerfile: services/notification-document/Dockerfile }
+          - { service: ai-agents, dockerfile: services/ai-agents/Dockerfile }
           - { service: gateway, dockerfile: gateway/Dockerfile }
           - { service: frontend, dockerfile: frontend/Dockerfile }
     steps:

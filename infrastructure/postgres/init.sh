@@ -28,6 +28,7 @@ create_db quote_policy "$QUOTE_POLICY_DB_PASSWORD"
 create_db claims "$CLAIMS_DB_PASSWORD"
 create_db payments "$PAYMENTS_DB_PASSWORD"
 create_db notification "$NOTIFICATION_DB_PASSWORD"
+create_db agents "$AGENTS_DB_PASSWORD"
 
 # The knowledge base (notification-document) stores embeddings with pgvector. Creating an extension needs a
 # superuser, so it is done here once; the service migration's CREATE EXTENSION IF NOT EXISTS is then a no-op.

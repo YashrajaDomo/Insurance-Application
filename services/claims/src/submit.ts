@@ -97,6 +97,7 @@ export async function submitClaimTx(
           incidentDate: body.incidentDate,
           claimedAmountMinor: body.claimedAmountMinor,
           currency: policy.currency,
+          ...(opts.intakeId ? { intakeId: opts.intakeId } : {}),
         },
       },
       ctx,

@@ -56,6 +56,7 @@ const files = {
     CLAIMS_DB_PASSWORD: need('CLAIMS_DB_PASSWORD'),
     PAYMENTS_DB_PASSWORD: need('PAYMENTS_DB_PASSWORD'),
     NOTIFICATION_DB_PASSWORD: need('NOTIFICATION_DB_PASSWORD'),
+    AGENTS_DB_PASSWORD: need('AGENTS_DB_PASSWORD'),
   },
   rabbitmq: { RABBITMQ_DEFAULT_USER: 'insurance', RABBITMQ_DEFAULT_PASS: need('RABBITMQ_PASSWORD') },
   'identity-access': {
@@ -114,6 +115,16 @@ const files = {
     AZURE_AI_FOUNDRY_EMBEDDING_DEPLOYMENT: opt('AZURE_AI_FOUNDRY_EMBEDDING_DEPLOYMENT'),
     ...ai,
   },
+  'ai-agents': {
+    ...serviceEnv,
+    SERVICE_NAME: 'ai-agents',
+    PORT: '4007',
+    DATABASE_URL: `postgres://agents:${need('AGENTS_DB_PASSWORD')}@postgres:5432/agents`,
+    AGENTS_WORKER_ENABLED: 'true',
+    OPENAI_API_KEY: opt('OPENAI_API_KEY'),
+    OPENAI_MODEL: opt('OPENAI_MODEL', 'gpt-5-nano'),
+    ...ai,
+  },
   gateway: {
     SERVICE_NAME: 'gateway',
     NODE_ENV: opt('NODE_ENV', 'development'),
@@ -132,6 +143,7 @@ const files = {
     CLAIMS_URL: 'http://claims:4004',
     PAYMENTS_URL: 'http://payments-billing:4005',
     NOTIFICATION_URL: 'http://notification-document:4006',
+    AGENTS_URL: 'http://ai-agents:4007',
     TRUST_PROXY: '1',
     COOKIE_SECURE: opt('COOKIE_SECURE', 'false'),
     CORS_ORIGINS: opt('CORS_ORIGINS', 'http://localhost:3000'),

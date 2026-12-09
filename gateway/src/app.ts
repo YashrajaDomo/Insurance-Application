@@ -171,6 +171,7 @@ export async function buildGateway(opts: BuildGatewayOptions = {}): Promise<Fast
       claims: cfg.CLAIMS_URL,
       payments: cfg.PAYMENTS_URL,
       notification: cfg.NOTIFICATION_URL,
+      agents: cfg.AGENTS_URL,
     };
     const results = await Promise.all(
       Object.entries(upstreams).map(async ([name, base]) => {

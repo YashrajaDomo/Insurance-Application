@@ -12,6 +12,7 @@ const CONTRACTS: Record<Service, string> = {
   claims: 'claims',
   payments: 'payments-billing',
   notification: 'notification-document',
+  agents: 'ai-agents',
 };
 
 describe('gateway routing vs service contracts', () => {

@@ -40,6 +40,11 @@
     "currency": {
       "type": "string",
       "pattern": "^[A-Z]{3}$"
+    },
+    "intakeId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Guided intake the claim came from (its evidence was uploaded against this id). Optional."
     }
   },
   "required": [

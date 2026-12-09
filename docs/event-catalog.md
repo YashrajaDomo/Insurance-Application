@@ -24,30 +24,32 @@ fixtures, so drift on either side fails CI.
 
 | Event | Producer | Aggregate | Consumers | Purpose |
 |---|---|---|---|---|
-| `IdentityChanged` | identity-access | user | customer-product, quote-policy, claims, payments-billing, notification-document | Access projection (status, assignments), profile stub creation, user directory |
-| `CustomerUpdated` | customer-product | customer | quote-policy, claims, notification-document | Display names, profile completeness (claims: name match in the AI assessment; KYC compares the ID document's date of birth with `dateOfBirthFingerprint`, a keyed HMAC, never the date itself) |
-| `ProductUpdated` | customer-product | product | quote-policy | Product/pricing snapshot for quoting |
+| `IdentityChanged` | identity-access | user | customer-product, quote-policy, claims, payments-billing, notification-document, ai-agents | Access projection (status, assignments), profile stub creation, user directory |
+| `CustomerUpdated` | customer-product | customer | quote-policy, claims, notification-document, ai-agents | Display names, profile completeness (claims: name match in the AI assessment; KYC compares the ID document's date of birth with `dateOfBirthFingerprint`, a keyed HMAC, never the date itself) |
+| `ProductUpdated` | customer-product | product | quote-policy, ai-agents | Product/pricing snapshot for quoting |
 | `QuoteCreated` | quote-policy | quote | notification-document | Notify client |
 | `QuoteConverted` | quote-policy | quote | notification-document | Notify that a draft policy exists |
-| `PolicySubmitted` | quote-policy | policy | notification-document | Notify; admin review queue |
-| `PolicyApproved` | quote-policy | policy | payments-billing, notification-document | Issue first-premium invoice |
-| `PolicyActivated` | quote-policy | policy | claims, notification-document | Claim eligibility; generate policy document |
-| `PolicyCancelled` | quote-policy | policy | claims, payments-billing, notification-document | Void invoices / compensation refund; block claims |
-| `PolicyExpired` | quote-policy | policy | claims, notification-document | Block new claims |
-| `ClaimSubmitted` | claims | claim | notification-document | Notify client, agents and admins (AC-CLM-14) |
-| `ClaimStatusChanged` | claims | claim | payments-billing, notification-document | Payout on `to=approved` |
-| `ClaimPaid` | claims | claim | notification-document | Notify |
-| `InvoiceIssued` | payments-billing | invoice | notification-document | Ask client to pay |
-| `PaymentSucceeded` | payments-billing | payment | quote-policy, claims, notification-document | Activate policy / mark claim paid |
-| `PaymentFailed` | payments-billing | payment | notification-document | Notify |
+| `PolicySubmitted` | quote-policy | policy | notification-document, ai-agents | Notify; admin review queue; ai-agents: Policy Approval review (AC-AGT-01) |
+| `PolicyApproved` | quote-policy | policy | payments-billing, notification-document, ai-agents | Issue first-premium invoice |
+| `PolicyActivated` | quote-policy | policy | claims, notification-document, ai-agents | Claim eligibility; generate policy document |
+| `PolicyCancelled` | quote-policy | policy | claims, payments-billing, notification-document, ai-agents | Void invoices / compensation refund; block claims |
+| `PolicyExpired` | quote-policy | policy | claims, notification-document, ai-agents | Block new claims |
+| `ClaimSubmitted` | claims | claim | notification-document, ai-agents | Notify client, agents and admins (AC-CLM-14); ai-agents: Fraud Check (AC-AGT-05). Optional `intakeId` links the guided-intake evidence |
+| `ClaimStatusChanged` | claims | claim | payments-billing, notification-document, ai-agents | Payout on `to=approved` |
+| `ClaimPaid` | claims | claim | notification-document, ai-agents | Notify |
+| `InvoiceIssued` | payments-billing | invoice | notification-document, ai-agents | Ask client to pay |
+| `PaymentSucceeded` | payments-billing | payment | quote-policy, claims, notification-document, ai-agents | Activate policy / mark claim paid |
+| `PaymentFailed` | payments-billing | payment | notification-document, ai-agents | Notify |
 | `RefundCompleted` | payments-billing | refund | notification-document | Notify |
-| `DocumentUploaded` | notification-document | document | claims | Evidence ownership projection (AC-CLM-05) |
-| `ClaimDocumentAnalyzed` | notification-document | document | claims | AI-read facts of a claim document for the claim assessment (AC-CLM-11) |
+| `DocumentUploaded` | notification-document | document | claims, ai-agents | Evidence ownership projection (AC-CLM-05) |
+| `ClaimDocumentAnalyzed` | notification-document | document | claims, ai-agents | AI-read facts of a claim document for the claim assessment (AC-CLM-11) |
 | `ClaimAssessed` | claims | claim | notification-document | Notify admins that an AI recommendation is ready; advisory only (AC-CLM-12, AC-CLM-14) |
 | `NotificationSent` | notification-document | notification | – (ops metrics) | Delivery tracking |
 | `NotificationFailed` | notification-document | notification | – (alerting) | Delivery failure tracking |
 
 `PolicyCancelled`, `PolicyExpired`, `InvoiceIssued`, `DocumentUploaded` are additions to the original specification (ADR-010).
+
+`ai-agents` consumes the events above only to keep its own read models for the three LangGraph agents (docs/requirements.md AC-AGT-*); it publishes no events.
 
 ## Sagas
 

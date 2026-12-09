@@ -13,7 +13,7 @@ param(
 $ErrorActionPreference = 'Continue'  # native docker errors are checked via `$LASTEXITCODE (Assert-Ok)
 $Net = 'insurance-net'
 $EnvDir = Join-Path (Get-Location) '.data\docker-run'
-$Services = 'quote-policy', 'claims', 'payments-billing', 'notification-document', 'customer-product', 'identity-access'
+$Services = 'ai-agents', 'quote-policy', 'claims', 'payments-billing', 'notification-document', 'customer-product', 'identity-access'
 $All = @('frontend', 'gateway') + $Services[($Services.Count - 1)..0] + @('rabbitmq', 'postgres')
 
 if ($Remove) {
@@ -42,7 +42,7 @@ $Hardening = @('--restart', 'unless-stopped', '--init', '--read-only',
   '--security-opt', 'no-new-privileges:true', '--cap-drop', 'ALL')
 function Assert-Ok([string]$What) { if ($LASTEXITCODE -ne 0) { throw "failed: $What" } }
 
-Write-Host '== Step 1: pull the 8 images from Docker Hub'
+Write-Host '== Step 1: pull the 9 images from Docker Hub'
 foreach ($img in $Services + @('gateway', 'frontend')) { docker pull -q "$HubUser/insurance-${img}:$Tag"; Assert-Ok "pull $img" }
 
 Write-Host '== Step 2: network and volumes'
@@ -66,8 +66,8 @@ docker run -d --name rabbitmq --hostname rabbitmq --network $Net --restart unles
 Wait-Healthy postgres
 Wait-Healthy rabbitmq
 
-Write-Host '== Step 4: the 6 services (event consumers first, identity-access last)'
-$Ports = @{ 'identity-access' = 4001; 'customer-product' = 4002; 'quote-policy' = 4003; 'claims' = 4004; 'payments-billing' = 4005; 'notification-document' = 4006 }
+Write-Host '== Step 4: the 7 services (event consumers first, identity-access last)'
+$Ports = @{ 'identity-access' = 4001; 'customer-product' = 4002; 'quote-policy' = 4003; 'claims' = 4004; 'payments-billing' = 4005; 'notification-document' = 4006; 'ai-agents' = 4007 }
 foreach ($svc in $Services) {
   $port = $Ports[$svc]
   $extra = @()

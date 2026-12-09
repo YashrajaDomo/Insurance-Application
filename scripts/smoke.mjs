@@ -16,6 +16,7 @@ const services = [
   ['claims', 4004],
   ['payments-billing', 4005],
   ['notification-document', 4006],
+  ['ai-agents', 4007],
 ].map(([name, port]) => [
   name,
   env[`SMOKE_${name.split('-')[0].toUpperCase()}_URL`] ?? `http://localhost:${port}`,

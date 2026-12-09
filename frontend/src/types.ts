@@ -433,3 +433,100 @@ export interface ClaimAssessment extends ClaimAssessmentSummary {
   model: string | null;
   lastError: string | null;
 }
+
+// ---- AI agents (ai-agents service, LangGraph) ----
+export type AgentJobStatus = 'pending' | 'running' | 'completed' | 'unavailable';
+
+export interface AgentCheck {
+  code: string;
+  outcome: 'pass' | 'warn' | 'fail';
+  detail: string;
+}
+
+export interface PolicyReview {
+  policyId: string;
+  policyNumber: string | null;
+  clientId: string;
+  clientName: string | null;
+  productName: string | null;
+  premiumMinor: number | null;
+  currency: string | null;
+  policyStatus: string | null;
+  status: AgentJobStatus;
+  recommendation: 'approve' | 'reject' | 'needs_more_info' | null;
+  confidence: number | null;
+  summary: string | null;
+  reasons: string[];
+  concerns: string[];
+  missingInformation: string[];
+  checks: AgentCheck[];
+  corrections: string[];
+  model: string | null;
+  aiError: string | null;
+  requiresAdminReview: true;
+  adminDecision: 'approved' | 'rejected' | null;
+  followedAi: boolean | null;
+  attempts: number;
+  requestedAt: string | null;
+  completedAt: string | null;
+}
+
+export interface FraudSignal {
+  code: string;
+  weight: number;
+  detail: string;
+}
+
+export interface FraudCheck {
+  claimId: string;
+  claimNumber: string | null;
+  policyNumber: string | null;
+  clientId: string;
+  clientName: string | null;
+  claimedAmountMinor: number | null;
+  currency: string | null;
+  incidentDate: string | null;
+  claimStatus: string | null;
+  status: AgentJobStatus;
+  riskLevel: 'low' | 'medium' | 'high' | null;
+  score: number | null;
+  summary: string | null;
+  signals: FraudSignal[];
+  concerns: string[];
+  recommendedActions: string[];
+  corrections: string[];
+  model: string | null;
+  aiError: string | null;
+  adminDecision: 'approved' | 'rejected' | null;
+  runs: number;
+  attempts: number;
+  requestedAt: string | null;
+  completedAt: string | null;
+}
+
+export interface AgentRecordRef {
+  type: 'policy' | 'claim' | 'invoice' | 'payment' | 'product' | 'client';
+  id: string;
+  label: string;
+  status?: string;
+}
+
+export interface AccountAssistantReply {
+  answer: string;
+  mode: 'ai' | 'basic' | 'refused';
+  toolsUsed: string[];
+  records: AgentRecordRef[];
+}
+
+export interface AgentsStatus {
+  aiConfigured: boolean;
+  model: string | null;
+  workerEnabled?: boolean;
+  agents: { key: string; name: string; audience: 'admin' | 'all' }[];
+  queues?: {
+    policyReviewsQueued: number;
+    policyReviewsAwaitingDecision: number;
+    fraudChecksQueued: number;
+    highRiskClaimsOpen: number;
+  };
+}

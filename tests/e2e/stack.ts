@@ -1,4 +1,4 @@
-// Boots all six services and the gateway in one process (PGlite + one in-memory broker) for e2e tests.
+// Boots all seven services and the gateway in one process (PGlite + one in-memory broker) for e2e tests.
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
@@ -13,10 +13,12 @@ import { buildService as buildQuote } from '../../services/quote-policy/src/app.
 import { buildService as buildClaims } from '../../services/claims/src/app.js';
 import { buildService as buildPayments } from '../../services/payments-billing/src/app.js';
 import { buildService as buildNotification } from '../../services/notification-document/src/app.js';
+import { buildService as buildAgents } from '../../services/ai-agents/src/app.js';
 import { buildGateway } from '../../gateway/src/app.js';
 /* eslint-enable no-restricted-imports */
 
-export type ServiceName = 'identity' | 'customer' | 'quote' | 'claims' | 'payments' | 'notification';
+export type ServiceName =
+  'identity' | 'customer' | 'quote' | 'claims' | 'payments' | 'notification' | 'agents';
 
 interface Part {
   app: FastifyInstance;
@@ -34,7 +36,11 @@ export interface Stack {
   /** Publish every outbox, deliver every event and send every notification until nothing moves. */
   settle(): Promise<void>;
   /** Background AI workers, run on demand (no AI configured: documents are not_analyzed, assessments rules-only). */
-  workers: { analyzeDocuments(): Promise<number>; assessClaims(): Promise<number> };
+  workers: {
+    analyzeDocuments(): Promise<number>;
+    assessClaims(): Promise<number>;
+    runAgents(): Promise<number>;
+  };
   /** Internal: everything that must be closed by stopStack(). */
   close(): Promise<void>;
 }
@@ -89,7 +95,7 @@ export async function startStack(): Promise<Stack> {
   });
   const identityUrl = await listen(identity.app);
 
-  // 2. The five other services verify tokens against identity's JWKS.
+  // 2. The six other services verify tokens against identity's JWKS.
   const envFor = (name: string, extra: Record<string, string> = {}) => ({
     ...common,
     SERVICE_NAME: name,
@@ -107,6 +113,12 @@ export async function startStack(): Promise<Stack> {
     broker,
     env: envFor('notification-document', { EMAIL_PROVIDER: 'mock', STORAGE_DIR: storageDir }),
   });
+  // No AI model in e2e: the LangGraph agents run in rules-only / basic mode.
+  const agents = await buildAgents({
+    broker,
+    env: envFor('ai-agents', { FRAUD_START_DELAY_MS: '0' }),
+    model: null,
+  });
 
   const parts: Record<ServiceName, Part> = {
     identity,
@@ -115,9 +127,10 @@ export async function startStack(): Promise<Stack> {
     claims,
     payments,
     notification,
+    agents,
   };
   const urls = { identity: identityUrl } as Record<ServiceName, string>;
-  for (const name of ['customer', 'quote', 'claims', 'payments', 'notification'] as const) {
+  for (const name of ['customer', 'quote', 'claims', 'payments', 'notification', 'agents'] as const) {
     urls[name] = await listen(parts[name].app);
   }
 
@@ -138,6 +151,7 @@ export async function startStack(): Promise<Stack> {
       CLAIMS_URL: urls.claims,
       PAYMENTS_URL: urls.payments,
       NOTIFICATION_URL: urls.notification,
+      AGENTS_URL: urls.agents,
       COOKIE_SECURE: 'false',
       RATE_LIMIT_PER_MINUTE: '100000',
       RATE_LIMIT_AUTH_PER_MINUTE: '100000',
@@ -174,6 +188,7 @@ export async function startStack(): Promise<Stack> {
   const workers = {
     analyzeDocuments: () => notification.docAnalyzer.runOnce(),
     assessClaims: () => claims.assessor.runOnce(),
+    runAgents: () => agents.worker.runOnce(),
   };
   return { gatewayUrl, urls, broker, runtimes, seedPassword, settle, workers, close };
 }

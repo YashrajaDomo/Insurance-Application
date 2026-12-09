@@ -66,6 +66,7 @@ export function registerProxyRoutes(
     claims: cfg.CLAIMS_URL,
     payments: cfg.PAYMENTS_URL,
     notification: cfg.NOTIFICATION_URL,
+    agents: cfg.AGENTS_URL,
   };
   const strictLimit = {
     rateLimit: {

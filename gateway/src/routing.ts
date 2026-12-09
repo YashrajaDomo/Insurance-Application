@@ -1,7 +1,15 @@
 // Gateway routing table (docs/architecture.md#gateway-routing) and URL safety checks.
 // Maps /api/v1/<prefix>/... to the owning service's /v1/<prefix>/... path.
 
-export const SERVICES = ['identity', 'customer', 'quote', 'claims', 'payments', 'notification'] as const;
+export const SERVICES = [
+  'identity',
+  'customer',
+  'quote',
+  'claims',
+  'payments',
+  'notification',
+  'agents',
+] as const;
 export type Service = (typeof SERVICES)[number];
 
 /** First path segment after /api/v1/ -> owning service. */
@@ -30,12 +38,16 @@ export const ROUTES: Record<string, Service> = {
   documents: 'notification',
   'knowledge-base': 'notification',
   assistant: 'notification',
+  'policy-reviews': 'agents',
+  'fraud-checks': 'agents',
+  'account-assistant': 'agents',
+  'ai-agents': 'agents',
 };
 
 /** Prefixes whose uploads may be up to 11 MiB (one 10 MiB file plus multipart framing). */
 const UPLOAD_PREFIXES = new Set(['documents', 'knowledge-base']);
 /** Prefixes that call the LLM and therefore get the longer AI upstream timeout. */
-const SLOW_PREFIXES = new Set(['assistant', 'claim-intakes']);
+const SLOW_PREFIXES = new Set(['assistant', 'claim-intakes', 'account-assistant']);
 
 export const MiB = 1024 * 1024;
 

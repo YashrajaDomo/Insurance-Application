@@ -216,6 +216,7 @@ export function gatewayEnv(
     CLAIMS_URL: up.urls.claims,
     PAYMENTS_URL: up.urls.payments,
     NOTIFICATION_URL: up.urls.notification,
+    AGENTS_URL: up.urls.agents,
     COOKIE_SECURE: 'false',
     RATE_LIMIT_AUTH_PER_MINUTE: '1000',
     UPSTREAM_TIMEOUT_MS: '500',

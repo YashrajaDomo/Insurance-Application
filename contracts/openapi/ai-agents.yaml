@@ -1,0 +1,528 @@
+openapi: 3.1.0
+info:
+  title: ai-agents
+  version: 1.0.0
+  description: |
+    Three AI agents built with LangGraph (docs/requirements.md AC-AGT-*). All are advisory: they never change a
+    policy, claim or payment.
+      - Policy Approval: reviews each submitted policy and recommends approve / reject / needs_more_info (admin only).
+      - Fraud Check: scores each submitted claim for warning signs (admin only).
+      - Account Assistant: answers questions from the caller's own data through access-scoped tools (all roles).
+    Admin-only resources return 404 to everyone else. Without an AI model the background agents store
+    rules-only results (status `unavailable`) and the assistant answers in `basic` mode.
+servers:
+  - url: http://localhost:4007
+security:
+  - bearerAuth: []
+tags:
+  - name: policy-reviews
+  - name: fraud-checks
+  - name: account-assistant
+  - name: status
+paths:
+  /v1/policy-reviews:
+    get:
+      operationId: listPolicyReviews
+      tags: [policy-reviews]
+      summary: List AI policy reviews (admin only)
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: sort
+          in: query
+          schema:
+            {
+              type: string,
+              enum: [requestedAt, -requestedAt, confidence, -confidence],
+              default: -requestedAt,
+            }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/JobStatus' }
+        - name: recommendation
+          in: query
+          schema: { $ref: '#/components/schemas/Recommendation' }
+        - name: decided
+          in: query
+          schema: { type: string, enum: ['true', 'false'] }
+      responses:
+        '200':
+          description: Page of reviews
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PolicyReviewPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/policy-reviews/{id}:
+    get:
+      operationId: getPolicyReview
+      tags: [policy-reviews]
+      summary: The AI review of one policy (admin only; the view is audited)
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Review
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PolicyReview' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/policy-reviews/{id}/rerun:
+    post:
+      operationId: rerunPolicyReview
+      tags: [policy-reviews]
+      summary: Queue the review again (admin only; audited)
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '202':
+          description: Queued
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [policyId, status]
+                properties:
+                  policyId: { type: string, format: uuid }
+                  status: { type: string, const: pending }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/fraud-checks:
+    get:
+      operationId: listFraudChecks
+      tags: [fraud-checks]
+      summary: List claim fraud checks (admin only)
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: sort
+          in: query
+          schema: { type: string, enum: [requestedAt, -requestedAt, score, -score], default: -requestedAt }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/JobStatus' }
+        - name: riskLevel
+          in: query
+          schema: { $ref: '#/components/schemas/RiskLevel' }
+        - name: decided
+          in: query
+          schema: { type: string, enum: ['true', 'false'] }
+      responses:
+        '200':
+          description: Page of fraud checks
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FraudCheckPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/fraud-checks/{id}:
+    get:
+      operationId: getFraudCheck
+      tags: [fraud-checks]
+      summary: The fraud check of one claim (admin only; the view is audited)
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Fraud check
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FraudCheck' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/fraud-checks/{id}/rerun:
+    post:
+      operationId: rerunFraudCheck
+      tags: [fraud-checks]
+      summary: Queue the check again (admin only; audited)
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '202':
+          description: Queued
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [claimId, status]
+                properties:
+                  claimId: { type: string, format: uuid }
+                  status: { type: string, const: pending }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /v1/account-assistant/chat:
+    post:
+      operationId: askAccountAssistant
+      tags: [account-assistant]
+      summary: Ask a question about your own policies, claims, invoices, payments or products on sale
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [message]
+              properties:
+                message: { type: string, minLength: 1, maxLength: 4000 }
+                history:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [role, content]
+                    properties:
+                      role: { type: string, enum: [user, assistant] }
+                      content: { type: string, maxLength: 8000 }
+      responses:
+        '200':
+          description: Answer (refused questions are answered with mode=refused and a short explanation)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssistantReply' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/ai-agents/status:
+    get:
+      operationId: getAgentsStatus
+      tags: [status]
+      summary: Whether an AI model is configured, the agents, and (admins only) queue counts
+      responses:
+        '200':
+          description: Status
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentsStatus' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /v1/audit-logs:
+    get:
+      operationId: listAuditLogs
+      tags: [status]
+      summary: This service's audit log (admin only)
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Page of audit records
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, page]
+                properties:
+                  data: { type: array, items: { type: object } }
+                  page: { $ref: '#/components/schemas/PageMeta' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: pageSize
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+  responses:
+    BadRequest:
+      description: VALIDATION_FAILED
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthenticated:
+      description: UNAUTHENTICATED
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: FORBIDDEN (account not active)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: NOT_FOUND (also returned to non-admins for admin-only AI results)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflict:
+      description: CONFLICT (the job is running)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    TooManyRequests:
+      description: RATE_LIMITED
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    Problem:
+      type: object
+      additionalProperties: false
+      required: [type, title, status, code, detail, correlationId]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        code: { type: string }
+        detail: { type: string }
+        correlationId: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [path, message]
+            properties:
+              path: { type: string }
+              message: { type: string }
+    PageMeta:
+      type: object
+      additionalProperties: false
+      required: [page, pageSize, totalItems, totalPages]
+      properties:
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1 }
+        totalItems: { type: integer, minimum: 0 }
+        totalPages: { type: integer, minimum: 0 }
+    JobStatus:
+      type: string
+      description: completed = AI result; unavailable = rules-only result (no model, AI failed, or unusable answer)
+      enum: [pending, running, completed, unavailable]
+    Recommendation:
+      type: string
+      enum: [approve, reject, needs_more_info]
+    RiskLevel:
+      type: string
+      enum: [low, medium, high]
+    Strings:
+      type: array
+      items: { type: string }
+    NullableString:
+      type: [string, 'null']
+    Check:
+      type: object
+      additionalProperties: false
+      required: [code, outcome, detail]
+      properties:
+        code: { type: string }
+        outcome: { type: string, enum: [pass, warn, fail] }
+        detail: { type: string }
+    Signal:
+      type: object
+      additionalProperties: false
+      required: [code, weight, detail]
+      properties:
+        code: { type: string }
+        weight: { type: integer, minimum: 0 }
+        detail: { type: string }
+    PolicyReview:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          policyId,
+          policyNumber,
+          clientId,
+          clientName,
+          productName,
+          premiumMinor,
+          currency,
+          policyStatus,
+          status,
+          recommendation,
+          confidence,
+          summary,
+          reasons,
+          concerns,
+          missingInformation,
+          checks,
+          corrections,
+          model,
+          aiError,
+          requiresAdminReview,
+          adminDecision,
+          followedAi,
+          attempts,
+          requestedAt,
+          completedAt,
+        ]
+      properties:
+        policyId: { type: string, format: uuid }
+        policyNumber: { $ref: '#/components/schemas/NullableString' }
+        clientId: { type: string }
+        clientName: { $ref: '#/components/schemas/NullableString' }
+        productName: { $ref: '#/components/schemas/NullableString' }
+        premiumMinor: { type: [integer, 'null'] }
+        currency: { $ref: '#/components/schemas/NullableString' }
+        policyStatus: { $ref: '#/components/schemas/NullableString' }
+        status: { $ref: '#/components/schemas/JobStatus' }
+        recommendation:
+          oneOf: [{ $ref: '#/components/schemas/Recommendation' }, { type: 'null' }]
+        confidence: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        summary: { $ref: '#/components/schemas/NullableString' }
+        reasons: { $ref: '#/components/schemas/Strings' }
+        concerns: { $ref: '#/components/schemas/Strings' }
+        missingInformation: { $ref: '#/components/schemas/Strings' }
+        checks: { type: array, items: { $ref: '#/components/schemas/Check' } }
+        corrections: { $ref: '#/components/schemas/Strings' }
+        model: { $ref: '#/components/schemas/NullableString' }
+        aiError: { $ref: '#/components/schemas/NullableString' }
+        requiresAdminReview: { type: boolean, const: true }
+        adminDecision: { type: [string, 'null'], enum: [approved, rejected, null] }
+        followedAi: { type: [boolean, 'null'] }
+        attempts: { type: integer, minimum: 0 }
+        requestedAt: { type: [string, 'null'] }
+        completedAt: { type: [string, 'null'] }
+    PolicyReviewPage:
+      type: object
+      additionalProperties: false
+      required: [data, page]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/PolicyReview' } }
+        page: { $ref: '#/components/schemas/PageMeta' }
+    FraudCheck:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          claimId,
+          claimNumber,
+          policyNumber,
+          clientId,
+          clientName,
+          claimedAmountMinor,
+          currency,
+          incidentDate,
+          claimStatus,
+          status,
+          riskLevel,
+          score,
+          summary,
+          signals,
+          concerns,
+          recommendedActions,
+          corrections,
+          model,
+          aiError,
+          adminDecision,
+          runs,
+          attempts,
+          requestedAt,
+          completedAt,
+        ]
+      properties:
+        claimId: { type: string, format: uuid }
+        claimNumber: { $ref: '#/components/schemas/NullableString' }
+        policyNumber: { $ref: '#/components/schemas/NullableString' }
+        clientId: { type: string }
+        clientName: { $ref: '#/components/schemas/NullableString' }
+        claimedAmountMinor: { type: [integer, 'null'] }
+        currency: { $ref: '#/components/schemas/NullableString' }
+        incidentDate: { $ref: '#/components/schemas/NullableString' }
+        claimStatus: { $ref: '#/components/schemas/NullableString' }
+        status: { $ref: '#/components/schemas/JobStatus' }
+        riskLevel:
+          oneOf: [{ $ref: '#/components/schemas/RiskLevel' }, { type: 'null' }]
+        score: { type: [integer, 'null'], minimum: 0, maximum: 100 }
+        summary: { $ref: '#/components/schemas/NullableString' }
+        signals: { type: array, items: { $ref: '#/components/schemas/Signal' } }
+        concerns: { $ref: '#/components/schemas/Strings' }
+        recommendedActions: { $ref: '#/components/schemas/Strings' }
+        corrections: { $ref: '#/components/schemas/Strings' }
+        model: { $ref: '#/components/schemas/NullableString' }
+        aiError: { $ref: '#/components/schemas/NullableString' }
+        adminDecision: { type: [string, 'null'], enum: [approved, rejected, null] }
+        runs: { type: integer, minimum: 0 }
+        attempts: { type: integer, minimum: 0 }
+        requestedAt: { type: [string, 'null'] }
+        completedAt: { type: [string, 'null'] }
+    FraudCheckPage:
+      type: object
+      additionalProperties: false
+      required: [data, page]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/FraudCheck' } }
+        page: { $ref: '#/components/schemas/PageMeta' }
+    RecordRef:
+      type: object
+      additionalProperties: false
+      required: [type, id, label]
+      properties:
+        type: { type: string, enum: [policy, claim, invoice, payment, product, client] }
+        id: { type: string }
+        label: { type: string }
+        status: { type: string }
+    AssistantReply:
+      type: object
+      additionalProperties: false
+      required: [answer, mode, toolsUsed, records]
+      properties:
+        answer: { type: string }
+        mode:
+          type: string
+          description: ai = answered by the LangGraph agent; basic = no-AI lookup; refused = blocked by the safety screen
+          enum: [ai, basic, refused]
+        toolsUsed: { $ref: '#/components/schemas/Strings' }
+        records: { type: array, items: { $ref: '#/components/schemas/RecordRef' } }
+    AgentsStatus:
+      type: object
+      additionalProperties: false
+      required: [aiConfigured, model, agents]
+      properties:
+        aiConfigured: { type: boolean }
+        model: { $ref: '#/components/schemas/NullableString' }
+        workerEnabled: { type: boolean }
+        agents:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [key, name, audience]
+            properties:
+              key: { type: string }
+              name: { type: string }
+              audience: { type: string, enum: [admin, all] }
+        queues:
+          type: object
+          additionalProperties: false
+          required:
+            [policyReviewsQueued, policyReviewsAwaitingDecision, fraudChecksQueued, highRiskClaimsOpen]
+          properties:
+            policyReviewsQueued: { type: integer, minimum: 0 }
+            policyReviewsAwaitingDecision: { type: integer, minimum: 0 }
+            fraudChecksQueued: { type: integer, minimum: 0 }
+            highRiskClaimsOpen: { type: integer, minimum: 0 }

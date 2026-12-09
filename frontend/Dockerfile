@@ -19,6 +19,7 @@ COPY services/quote-policy/package.json services/quote-policy/
 COPY services/claims/package.json services/claims/
 COPY services/payments-billing/package.json services/payments-billing/
 COPY services/notification-document/package.json services/notification-document/
+COPY services/ai-agents/package.json services/ai-agents/
 RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY tsconfig.base.json ./
 COPY contracts contracts

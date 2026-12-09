@@ -1,5 +1,6 @@
 // Claims: list, new claim against an active policy (plain form; the guided chat is ClaimIntake.tsx), detail with
 // timeline/history/notes/evidence, edit while submitted, and for admins the advisory AI assessment, assign and decide.
+import { FraudCheckCard } from './Agents';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, newIdempotencyKey } from '../api';
@@ -242,6 +243,7 @@ export function ClaimDetail() {
           />
           <ClaimTimeline status={c.status} />
           {admin && <AssessmentCard claim={c} state={assessment} />}
+          {admin && <FraudCheckCard claimId={c.id} />}
           {admin && c.status === 'submitted' && <AssignAssessor claim={c} onChange={reload} />}
           {admin && c.status === 'under_review' && (
             <Decide

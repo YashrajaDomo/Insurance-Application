@@ -18,6 +18,7 @@ const SERVICES = {
   claims: 'claims',
   'payments-billing': 'payments',
   'notification-document': 'notification',
+  'ai-agents': 'agents',
 };
 const CODE = /\.(ts|tsx|js|mjs|cjs|jsx|sql|json|ya?ml)$/;
 const SKIP = new Set(['node_modules', 'dist', 'coverage', '.data', 'test-results', 'playwright-report']);

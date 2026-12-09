@@ -14,6 +14,7 @@ flowchart LR
   GW --> CL[claims :4004]
   GW --> PB[payments-billing :4005]
   GW --> ND[notification-document :4006]
+  GW --> AG[ai-agents :4007]
   ID & CP & QP & CL & PB & ND <-- outbox / inbox --> MQ[(RabbitMQ<br/>insurance.events)]
   ID --- DB1[(identity db)]
   CP --- DB2[(customer db)]
@@ -21,11 +22,13 @@ flowchart LR
   CL --- DB4[(claims db)]
   PB --- DB5[(payments db)]
   ND --- DB6[(notification db)] & OBJ[(document store)]
+  MQ -- events only --> AG
+  AG --- DB7[(agents db)]
   PB -. mock in local/test .-> PSP[Payment provider]
   ND -. mock in local/test .-> SMTP[Email provider]
 ```
 
-Exactly **six** microservices. The gateway, broker, databases, object store and identity *protocol*
+Six core microservices plus **ai-agents**, which only consumes events (it publishes none and owns no business records). The gateway, broker, databases, object store and identity *protocol*
 endpoints (hosted by identity-access) are infrastructure, not additional services.
 
 | # | Service | Port | Database | Owns |
@@ -36,6 +39,7 @@ endpoints (hosted by identity-access) are infrastructure, not additional service
 | 4 | claims | 4004 | `claims` | claims, evidence metadata, notes, assessor assignment, decisions |
 | 5 | payments-billing | 4005 | `payments` | invoices, payments, payouts, refunds, idempotency, payment provider adapter |
 | 6 | notification-document | 4006 | `notification` | notifications, preferences, templates, operational notification settings, documents and file storage |
+| 7 | ai-agents | 4007 | `agents` | read models projected from events; the LangGraph agents' results: policy reviews and fraud checks (advisory only); the account assistant (stateless) |
 | – | gateway (BFF) | 8080 | session store (memory/Redis) | routing, OIDC client, session, CSRF, CORS, rate limiting |
 | – | frontend | 3000 (5173 dev) | – | role-based SPA |
 
@@ -95,6 +99,7 @@ The QP⇄PB and CL⇄PB loops are asynchronous saga steps on *different* events,
 | `/api/v1/claims`, `/api/v1/claim-intakes` (AI timeout), `/api/v1/claim-assessments` | claims |
 | `/api/v1/invoices`, `/api/v1/payments`, `/api/v1/refunds` | payments-billing |
 | `/api/v1/notifications`, `/api/v1/notification-preferences`, `/api/v1/notification-templates`, `/api/v1/notification-settings`, `/api/v1/documents` | notification-document |
+| `/api/v1/policy-reviews`, `/api/v1/fraud-checks`, `/api/v1/account-assistant` (AI timeout), `/api/v1/ai-agents` | ai-agents |
 | `/api/v1/audit/{service}` | `{service}` `/v1/audit-logs` (admin only) |
 | `/oauth/*`, `/.well-known/*` | identity-access (OIDC endpoints, login page) |
 | `/auth/login`, `/auth/callback`, `/auth/logout`, `/auth/session` | gateway itself (BFF session) |

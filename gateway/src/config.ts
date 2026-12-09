@@ -27,6 +27,7 @@ const schema = z.object({
   CLAIMS_URL: url.default('http://localhost:4004'),
   PAYMENTS_URL: url.default('http://localhost:4005'),
   NOTIFICATION_URL: url.default('http://localhost:4006'),
+  AGENTS_URL: url.default('http://localhost:4007'),
   COOKIE_SECURE: bool.optional(),
   CORS_ORIGINS: z.string().optional(),
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(600),

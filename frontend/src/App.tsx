@@ -22,6 +22,7 @@ import { ClientDetail, Clients } from './pages/Clients';
 import { AuditLogs, SecurityEvents, UnderwritingRules, UserDetail, Users } from './pages/Admin';
 import { Assistant } from './pages/Assistant';
 import { KnowledgeBase } from './pages/KnowledgeBase';
+import { AccountAssistant, AgentsHub } from './pages/Agents';
 
 const ALL: Role[] = ['client', 'agent', 'admin'];
 const STAFF: Role[] = ['agent', 'admin'];
@@ -49,6 +50,8 @@ const routes: { path: string; roles: Role[]; page: ReactNode }[] = [
   { path: '/notifications', roles: ALL, page: <Notifications /> },
   { path: '/notifications/preferences', roles: ALL, page: <Preferences /> },
   { path: '/assistant', roles: ALL, page: <Assistant /> },
+  { path: '/account-assistant', roles: ALL, page: <AccountAssistant /> },
+  { path: '/admin/ai-agents', roles: ADMIN, page: <AgentsHub /> },
   { path: '/admin/knowledge-base', roles: ADMIN, page: <KnowledgeBase /> },
   { path: '/clients', roles: STAFF, page: <Clients /> },
   { path: '/clients/:id', roles: STAFF, page: <ClientDetail /> },
@@ -83,6 +86,7 @@ const menus: Record<Role, { main: NavItem[]; admin: NavItem[] }> = {
       item('/documents', 'Documents', 'folder'),
       item('/notifications', 'Notifications', 'bell'),
       item('/assistant', 'AI assistant', 'chat'),
+      item('/account-assistant', 'Account assistant', 'sparkle'),
       item('/profile', 'Profile', 'user'),
     ],
     admin: [],
@@ -99,6 +103,7 @@ const menus: Record<Role, { main: NavItem[]; admin: NavItem[] }> = {
       item('/documents', 'Documents', 'folder'),
       item('/notifications', 'Notifications', 'bell'),
       item('/assistant', 'AI assistant', 'chat'),
+      item('/account-assistant', 'Account assistant', 'sparkle'),
     ],
     admin: [],
   },
@@ -113,9 +118,11 @@ const menus: Record<Role, { main: NavItem[]; admin: NavItem[] }> = {
       item('/documents', 'Documents', 'folder'),
       item('/notifications', 'Notifications', 'bell'),
       item('/assistant', 'AI assistant', 'chat'),
+      item('/account-assistant', 'Account assistant', 'sparkle'),
     ],
     admin: [
       item('/admin/review', 'Review queue', 'review'),
+      item('/admin/ai-agents', 'AI agents', 'sparkle'),
       item('/admin/knowledge-base', 'Knowledge base', 'book'),
       item('/admin/users', 'Users', 'user'),
       item('/admin/underwriting', 'Underwriting', 'sliders'),

@@ -1894,3 +1894,59 @@ tbody tr:hover td {
     width: 100%;
   }
 }
+
+/* ---- AI agents (pages/Agents.tsx) ---- */
+.tabs {
+  display: flex;
+  gap: 0.25rem;
+  margin: 1rem 0 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+.tab {
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 0.5rem 0.9rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.tab-on {
+  color: var(--brand);
+  border-bottom-color: currentColor;
+}
+.tab:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+.record-chips {
+  margin-top: 0.5rem;
+  flex-wrap: wrap;
+}
+.record-chips a.chip {
+  text-decoration: none;
+}
+.risk-meter {
+  display: inline-block;
+  width: 8rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+  vertical-align: middle;
+}
+.risk-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+}
+.risk-low {
+  background: #16a34a;
+}
+.risk-medium {
+  background: #d97706;
+}
+.risk-high {
+  background: #dc2626;
+}

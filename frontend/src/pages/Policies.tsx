@@ -1,5 +1,6 @@
 // Policies: list, detail (coverages, dates, history, documents) with submit / cancel / approve / reject,
 // the admin review queue, and the documents page.
+import { PolicyReviewCard } from './Agents';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api } from '../api';
@@ -99,6 +100,7 @@ export function PolicyDetail() {
             ) : (
               <Notice>No underwriting flags.</Notice>
             ))}
+          {user.role === 'admin' && p.status !== 'draft' && <PolicyReviewCard policyId={p.id} />}
           <PolicyActions policy={p} onChange={reload} />
           <Card title="Summary">
             <dl className="facts">

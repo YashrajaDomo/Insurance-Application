@@ -36,6 +36,8 @@ const AI_KEYS = [
   'LLM_REASONING_EFFORT',
   'RAG_TOP_K',
   'RAG_MIN_SIMILARITY',
+  'OPENAI_API_KEY',
+  'OPENAI_MODEL',
 ];
 FROM_FILE.push(...AI_KEYS);
 const fileEnv = {};
@@ -100,6 +102,19 @@ const services = [
       ...aiEnv,
     },
   ],
+  [
+    'ai-agents',
+    4007,
+    {
+      AGENTS_WORKER_ENABLED: 'true',
+      ...Object.fromEntries(
+        Object.entries(aiEnv).filter(
+          ([k]) =>
+            k.startsWith('AZURE_AI_FOUNDRY_') || k.startsWith('OPENAI_') || k === 'LLM_REASONING_EFFORT',
+        ),
+      ),
+    },
+  ],
 ];
 
 // Relays start only after EVERY service has subscribed: the in-memory bus does not buffer, so seed
@@ -137,6 +152,7 @@ if (existsSync(gatewayEntry)) {
       `http://localhost:${4001 + i}`,
     ]),
   );
+  urls.AGENTS_URL = 'http://localhost:4007';
   const env = {
     ...shared,
     ...urls,

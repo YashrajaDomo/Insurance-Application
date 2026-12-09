@@ -53,6 +53,7 @@ services:
       CLAIMS_DB_PASSWORD: ${CLAIMS_DB_PASSWORD:?}
       PAYMENTS_DB_PASSWORD: ${PAYMENTS_DB_PASSWORD:?}
       NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?}
+      AGENTS_DB_PASSWORD: ${AGENTS_DB_PASSWORD:?run node scripts/gen-dev-env.mjs}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./infrastructure/postgres/init.sh:/docker-entrypoint-initdb.d/10-init.sh:ro
@@ -114,6 +115,7 @@ services:
       claims: { condition: service_healthy }
       payments-billing: { condition: service_healthy }
       notification-document: { condition: service_healthy }
+      ai-agents: { condition: service_healthy }
 
   # customer-product publishes the seed ProductUpdated events, so it starts after their consumers
   # (quote-policy, claims) have declared their queues; RabbitMQ drops messages no queue is bound to.
@@ -243,6 +245,34 @@ services:
       }
     depends_on: *service-deps
 
+  ai-agents: # LangGraph agents: Policy Approval, Fraud Check, Account Assistant (AC-AGT-*)
+    <<: *app
+    build: { <<: *build, args: { WORKSPACE: services/ai-agents } }
+    image: insurance/ai-agents:${IMAGE_TAG:-local}
+    environment:
+      <<: *service-env
+      SERVICE_NAME: ai-agents
+      PORT: 4007
+      DATABASE_URL: postgres://agents:${AGENTS_DB_PASSWORD:?}@postgres:5432/agents
+      AGENTS_WORKER_ENABLED: 'true'
+      # Without a model the agents store rules-only results and the assistant answers in basic mode.
+      AZURE_AI_FOUNDRY_ENDPOINT: ${AZURE_AI_FOUNDRY_ENDPOINT:-}
+      AZURE_AI_FOUNDRY_API_KEY: ${AZURE_AI_FOUNDRY_API_KEY:-}
+      AZURE_AI_FOUNDRY_MODEL_ID: ${AZURE_AI_FOUNDRY_MODEL_ID:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-5-nano}
+      LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT:-}
+    ports: ['127.0.0.1:4007:4007']
+    healthcheck:
+      {
+        test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:4007/health/ready'],
+        interval: 10s,
+        timeout: 3s,
+        retries: 12,
+        start_period: 20s,
+      }
+    depends_on: *service-deps
+
   # ---- Edge ------------------------------------------------------------------------------
   gateway: # BFF: OIDC client, in-memory sessions, CSRF, routing to the services
     <<: *app
@@ -266,6 +296,7 @@ services:
       CLAIMS_URL: http://claims:4004
       PAYMENTS_URL: http://payments-billing:4005
       NOTIFICATION_URL: http://notification-document:4006
+      AGENTS_URL: http://ai-agents:4007
       TRUST_PROXY: '1' # behind the frontend nginx: rate limits use the real client IP
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}

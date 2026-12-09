@@ -29,7 +29,7 @@ Browser (React)  →  Gateway  →  6 small services  →  each has its own data
 
 No Redis, no tracing stack, no extra mail server: sessions live in the gateway's memory, email is mocked, and logs carry a correlation ID.
 
-## The 6 services (one job each)
+## The 7 services (one job each)
 
 | Service | Port | Its one job |
 |---|---|---|
@@ -39,6 +39,7 @@ No Redis, no tracing stack, no extra mail server: sessions live in the gateway's
 | claims | 4004 | File a claim and move it through its states |
 | payments-billing | 4005 | Invoices, payments (never charged twice), payouts, refunds |
 | notification-document | 4006 | Emails, in-app messages, and stored files (policy PDFs, claim evidence) |
+| ai-agents | 4007 | Three LangGraph agents (Policy Approval, Fraud Check, Account Assistant). Only consumes events, only recommends |
 
 Also: **gateway** (8080) is the single front door, and **frontend** (3000) is the website. They are not counted as services.
 

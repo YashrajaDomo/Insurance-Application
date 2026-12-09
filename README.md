@@ -83,6 +83,18 @@ npx tsx scripts/kb/live-check.ts      # Optional: end-to-end check against the r
 
 Ask questions on the **Assistant** page. Admins manage documents on the **Knowledge Base** page. The automated tests use a deterministic stand-in for the AI service, so they need no Azure access.
 
+## AI agents (LangGraph)
+
+The `ai-agents` service (port 4007) runs three agents built with [LangGraph](https://langchain-ai.github.io/langgraphjs/) and LangChain's `ChatOpenAI` (acceptance criteria AC-AGT-01 to AC-AGT-12 in the [requirements](docs/requirements.md)). It keeps its own read models from the events the other services publish, never reads their databases, and never changes a policy, claim or payment.
+
+| Agent | Who uses it | What it does |
+|---|---|---|
+| **Policy Approval** | Admins (policy page, *Administration → AI agents*) | On every submitted policy: deterministic checks (flags, premium vs base, duplicate cover, payment and claim history) → the model recommends approve / reject / needs more info → a guard enforces the safety rules. The admin decides and the review records whether they followed it. |
+| **Fraud Check** | Admins (claim page, *AI agents*) | On every submitted claim: weighted warning signs (reused documents, early or late claims, amounts above the bills, name mismatches, instructions hidden in documents, frequent claims) give a 0–100 score and risk level; the model explains them and may raise, never lower, the level. Re-runs when new evidence is read. |
+| **Account Assistant** | Everyone (*Account assistant* page) | A tool-calling agent that answers "where is my claim?", "why is my invoice unpaid?", "which products cover travel?" from the caller's own data. Every tool is scoped by `AccessPolicy`, so agents see only their assigned clients. |
+
+The model comes from `.env`: Azure AI Foundry (`AZURE_AI_FOUNDRY_ENDPOINT`, `AZURE_AI_FOUNDRY_API_KEY`, `AZURE_AI_FOUNDRY_MODEL_ID`) or, if those are unset, OpenAI (`OPENAI_API_KEY`, `OPENAI_MODEL`, default `gpt-5-nano`). **Without a model everything still works:** reviews and fraud checks are stored as rules-only results and the assistant answers common questions in basic mode. The tests use a scripted fake model, so they need no AI account.
+
 ## AI claim intake and admin-in-the-loop decisions
 
 Clients (and agents for their clients) file claims through a **guided chat** at *Claims → New claim* (AC-CLM-09 to AC-CLM-16 in the [requirements](docs/requirements.md)). The claims assistant asks one thing at a time and saves the draft after every answer, so a refresh resumes it:

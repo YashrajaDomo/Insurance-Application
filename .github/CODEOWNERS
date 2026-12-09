@@ -8,6 +8,7 @@ services/quote-policy/              @insurance-org/policy
 services/claims/                    @insurance-org/claims
 services/payments-billing/          @insurance-org/payments @insurance-org/security
 services/notification-document/     @insurance-org/notifications
+services/ai-agents/                 @insurance-org/ai
 gateway/                            @insurance-org/platform @insurance-org/security
 frontend/                           @insurance-org/frontend
 libs/                               @insurance-org/platform

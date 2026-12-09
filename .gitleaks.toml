@@ -1,5 +1,5 @@
 # gitleaks configuration (CI stage 8 + pre-commit). Uses the full default rule set.
-# Exceptions: CHANGE_ME placeholders in .env.example, and two named fake values inside test files.
+# Exceptions: CHANGE_ME placeholders in .env.example, and named fake values inside test files.
 # Anything else that looks like a secret fails.
 title = "insurance-app gitleaks config"
 
@@ -18,4 +18,10 @@ description = "fixed fake credentials used by tests (exact values, test files on
 condition = "AND"
 paths = ['''\.test\.ts$''']
 regexTarget = "secret"
-regexes = ['''^Initial-Passw0rd$''', '''^key-1234567890abcdef$''']
+regexes = [
+  '''^Initial-Passw0rd$''',
+  '''^key-1234567890abcdef$''',
+  # AI-safety tests: fake keys that the leak detector must catch
+  '''^0123456789abcdef0123456789abcdef$''',
+  '''^abcd1234efgh5678$''',
+]
